@@ -5,8 +5,8 @@
 # upload servers into the bundle (src/lib/appRelays.ts), so the defaults stand.
 repo: soapbox-pub/ditto
 ref_type: tag
-ref: v2.46.6
-commit: f06fb26982147954192d2862f47f17cb98d4b5db
+ref: v2.46.9
+commit: 2aae44b5856c9f52601c1760e71cfc46c4ffc31f
 host: gitlab.com
 revision: 1
 license: AGPL-3.0
