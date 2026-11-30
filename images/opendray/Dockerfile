@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Context: the opendray repo at the commit in upstream.yml.
 #
 # opendray ships no Dockerfile of its own (its README says Docker is not a
@@ -9,8 +9,8 @@
 #
 # Build stage: pnpm builds the React SPA that Go's build embeds via
 # go:embed, then `go build` compiles the single opendray binary.
-FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS node
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 # Node 22 + npm/corepack, only to run `pnpm build` in this stage. bookworm's
 # own nodejs apt package is version 18, too old for opendray's pinned
 # engine, so this copies the same pinned node:22-bookworm-slim install this
@@ -38,7 +38,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/opendray ./cmd/ope
 # CLIs opendray spawns (Claude Code, Codex, OpenCode) are installed at
 # runtime with `npm i -g` and some ship native/prebuilt bits that expect
 # glibc, not musl.
-FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 # git: opendray shells out to it for project/session status.
 # ripgrep: opendray's own /search endpoint execs `rg`; without it the
 # endpoint answers 501 (admissibility gate, Gate B).
