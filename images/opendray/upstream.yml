@@ -13,7 +13,7 @@ repo: Opendray/opendray
 ref_type: tag
 ref: v2.19.0
 commit: b0744471bd95169098d5af7b63f4e45a3cdcf0f6
-revision: 2
+revision: 3
 license: Apache-2.0
 probe:
   port: 8770
