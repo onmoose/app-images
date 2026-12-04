@@ -1,0 +1,20 @@
+# Herdr, an open-source terminal workspace and coding-agent manager, as a moose
+# terminal app on the moose-terminal base. Herdr publishes no image, so this
+# image installs its GitHub release binary.
+#
+# Apache-2.0, so the pinned binary is baked into the image: a box does not
+# download it at start. The release is a single binary, so Renovate follows the
+# release tags here.
+release: herdrdev/herdr
+version: v0.9.5
+revision: 1
+license: Apache-2.0
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  # The page answers even when the baked binary is missing, so the probe also
+  # waits for the line start.d/herdr.sh prints once `herdr --version` runs.
+  log: "herdr is installed"
+  timeout: 120

@@ -1,0 +1,17 @@
+# oh-my-pi, an open-source terminal coding agent, as a moose terminal app on the
+# moose-terminal base. Upstream publishes no image, so this image installs its
+# GitHub release binary.
+#
+# MIT, so the pinned binary is baked into the image: a box does not download it
+# at start. The release is a single binary, so Renovate follows the release tags
+# here.
+release: can1357/oh-my-pi
+version: v19.4.3
+revision: 1
+license: MIT
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  timeout: 120

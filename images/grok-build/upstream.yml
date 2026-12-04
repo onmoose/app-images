@@ -1,0 +1,19 @@
+# Grok Build, xAI's AI coding agent, as a moose terminal app on the
+# moose-terminal base. xAI publishes no image to run it as a web app.
+#
+# Apache-2.0, so the pinned binary is baked into the image: a box does not
+# download it at start (the opposite of images/claude-code). Grok Build is the
+# npm package @xai-official/grok, so Renovate follows its releases here.
+npm: "@xai-official/grok"
+version: 1.0.100
+revision: 1
+license: Apache-2.0
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  # The page answers even when the baked binary is missing, so the probe also
+  # waits for the line start.d/grok.sh prints once `grok --version` runs.
+  log: "grok is installed"
+  timeout: 120
