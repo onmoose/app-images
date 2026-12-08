@@ -5,7 +5,7 @@
 # download it at start (the opposite of images/claude-code). Grok Build is the
 # npm package @xai-official/grok, so Renovate follows its releases here.
 npm: "@xai-official/grok"
-version: 1.0.100
+version: 1.0.106
 revision: 1
 license: Apache-2.0
 probe:
