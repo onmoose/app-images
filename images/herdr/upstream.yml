@@ -7,7 +7,7 @@
 # release tags here.
 release: herdrdev/herdr
 version: v0.9.5
-revision: 1
+revision: 2
 license: Apache-2.0
 probe:
   port: 7681
