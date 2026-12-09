@@ -19,7 +19,7 @@
 # holds only 1.x.
 npm: "@opencode/cli"
 version: 2.3.0
-revision: 1
+revision: 2
 license: MIT
 probe:
   port: 4096
