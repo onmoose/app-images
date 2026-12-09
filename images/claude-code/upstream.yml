@@ -7,7 +7,7 @@
 # builds, so Renovate follows its releases here.
 npm: "@anthropic-ai/claude-code"
 version: 2.1.337
-revision: 2
+revision: 3
 # The license of what this image holds: moose-terminal and our start script.
 # Claude Code itself is not in the image. It is "All rights reserved" by
 # Anthropic, and each box downloads it under Anthropic's terms.
