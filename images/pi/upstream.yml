@@ -1,0 +1,19 @@
+# Pi, an open-source AI coding agent CLI, as a moose terminal app on the
+# moose-terminal base. Upstream publishes no image to run it as a web app.
+#
+# MIT, so the pinned package is installed into the image: a box does not
+# download the CLI at start. Pi is the npm package
+# @earendil-works/pi-coding-agent, so Renovate follows its releases here.
+npm: "@earendil-works/pi-coding-agent"
+version: 1.9.0
+revision: 1
+license: MIT
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  # The base's page answers even when the CLI is missing, so the probe also
+  # waits for the line start.d/pi.sh prints once the pinned `pi --version` runs.
+  log: "is installed"
+  timeout: 120
