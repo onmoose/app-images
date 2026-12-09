@@ -11,7 +11,7 @@
 # The tag is the revision alone. Bump it for every change in this folder,
 # including a Renovate move of the Node base or a tool version.
 source: own
-revision: 1
+revision: 2
 # Our own files are MIT. The tools inside keep their own licenses: ttyd MIT,
 # tmux ISC, git GPL-2.0, gh MIT, ripgrep MIT, mise MIT, Node MIT, Python PSF.
 license: MIT
