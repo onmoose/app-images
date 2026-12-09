@@ -22,24 +22,17 @@ RUN apt-get update \
        less nano procps jq unzip xz-utils bzip2 zstd libnss-wrapper tini \
     && rm -rf /var/lib/apt/lists/*
 
-# Three tools Debian trixie does not ship, or ships too old, come from their own
+# Two tools Debian trixie does not ship, or ships too old, come from their own
 # GitHub releases. Renovate moves each version (the regex manager for
 # `# renovate:` comments in renovate.json). Each download is checked against
 # the checksum file of the same release, which catches a broken download.
-# - ttyd: not in trixie. Serves xterm.js and connects it to a command over a WebSocket.
 # - gh: trixie has 2.46 from 2024. `gh auth login` is how a user reaches private repos.
 # - mise: not in trixie. Installs Go, Rust, newer Python and more into the home, without root.
-# renovate: datasource=github-releases depName=tsl0922/ttyd
-ARG TTYD_VERSION=1.7.7
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=v2.103.3
 # renovate: datasource=github-releases depName=jdx/mise
 ARG MISE_VERSION=v2026.11.7
 RUN set -eux; cd /tmp; \
-    curl -fsSLO "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/ttyd.x86_64"; \
-    curl -fsSLO "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VERSION}/SHA256SUMS"; \
-    grep ' ttyd.x86_64$' SHA256SUMS | sha256sum -c -; \
-    install -m 0755 ttyd.x86_64 /usr/local/bin/ttyd; \
     gh="gh_${GH_VERSION#v}_linux_amd64"; \
     curl -fsSLO "https://github.com/cli/cli/releases/download/${GH_VERSION}/${gh}.tar.gz"; \
     curl -fsSLO "https://github.com/cli/cli/releases/download/${GH_VERSION}/gh_${GH_VERSION#v}_checksums.txt"; \
@@ -51,7 +44,18 @@ RUN set -eux; cd /tmp; \
     grep " \./${mise}$\| ${mise}$" SHASUMS256.txt | sed 's# \./# #' | sha256sum -c -; \
     install -m 0755 "${mise}" /usr/local/bin/mise; \
     rm -rf /tmp/*; \
-    ttyd --version; gh --version; mise --version
+    gh --version; mise --version
+
+# ttyd serves xterm.js and connects it to a command over a WebSocket. Debian
+# trixie does not ship it, and its GitHub releases stop at 1.7.7. That release's
+# page has no handler for OSC 52, the escape a program uses to put text on the
+# browser clipboard, so a copy inside the terminal changes nothing outside it.
+# The handler is in the client built from upstream's default branch, which
+# upstream publishes as an image on every push. The digest is the pin. The
+# `latest` tag is only a label, since no release tag holds this client, so
+# Renovate moves the digest when upstream publishes a new one.
+COPY --from=ghcr.io/tsl0922/ttyd:latest@sha256:974d056ecba8d000395a5971123640adf58b3bb300f643ff2abba190a0c19637 /usr/bin/ttyd /usr/local/bin/ttyd
+RUN ttyd --version
 
 COPY --from=packaging src/ /opt/moose-terminal/
 # The node image's own user (uid 1000) is removed. moose runs the app as the

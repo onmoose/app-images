@@ -52,6 +52,9 @@ probe:
   data: [/data]                  # data dirs moose will bind and chown to the runtime identity
   as: [root, nonroot]            # which identities must pass (default: both)
   log: "is installed"            # optional: a line the app must also print before the probe passes
+  expect:                        # optional: pages whose body must hold a string (an answer alone is not enough)
+    - path: /tty/                # fetched from the same port, after the main path answers
+      contains: ClipboardAddon   # fail if the body does not hold this exact string
   timeout: 60
   services:                      # optional: companion containers the app needs to boot (a database, ...)
     - name: database               # reachable from the app container as this hostname
@@ -63,6 +66,8 @@ probe:
 ```
 
 `probe.services` starts each companion on its own docker network before the app container, and attaches the app container to that same network, so it can reach a companion by the `name` given. Companions are plain helpers: only the app container under test runs with `--cap-drop ALL`, `no-new-privileges`, and both identities. Everything (companions and their network) is removed after the probe, pass or fail.
+
+`probe.expect` checks that a page holds a feature, not just that it answers. Each entry fetches `path` from the same port and fails when the body lacks `contains`. `moose-terminal` uses it to hold the ttyd client that handles OSC 52, the escape a program uses to put text on the browser clipboard.
 
 Keep `repo`, `ref_type`, `ref` and `commit` as the first four keys, in that order. Renovate finds them by that pattern. When `host:` is set, it must be the line right after `commit:`. When it is not set, `revision:` must be the line right after `commit:`. Renovate reads it to look up tags on that host, and skips the GitHub rules for that file.
 

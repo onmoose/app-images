@@ -90,6 +90,10 @@ def load(name):
         die(f"{path}: version: must be one exact version, like 1.2.3 (quote one with a single dot: \"1.10\")")
     if not isinstance(spec["revision"], int) or spec["revision"] < 1:
         die(f"{path}: revision must be a whole number from 1")
+    for want in (spec.get("probe") or {}).get("expect") or []:
+        if (not isinstance(want, dict) or not isinstance(want.get("path"), str)
+                or not isinstance(want.get("contains"), str)):
+            die(f"{path}: every probe.expect entry needs path: and contains:")
     if "dockerfile" not in spec and not os.path.isfile(os.path.join(ROOT, "images", name, "Dockerfile")):
         die(f"{path}: no dockerfile: field and no Dockerfile in the folder")
     return spec
@@ -272,6 +276,7 @@ def probe_one(ref, probe, identity, network=None):
         deadline = start + probe.get("timeout", 60)
         url = None
         want_log = probe.get("log")
+        problem = None
         while time.time() < deadline:
             state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
                                    capture_output=True, text=True).stdout.strip()
@@ -295,6 +300,23 @@ def probe_one(ref, probe, identity, network=None):
                             answer = f"HTTP {e.code}"
                     except (urllib.error.URLError, ConnectionError, TimeoutError):
                         pass
+                if answer and probe.get("expect"):
+                    # An answer is not enough when the page must carry a feature.
+                    # Each entry names a path and a string its body must hold.
+                    missing = []
+                    for want in probe["expect"]:
+                        try:
+                            with urllib.request.urlopen(f"http://{host[0]}{want['path']}", timeout=3) as r:
+                                body = r.read().decode("utf-8", "replace")
+                            if want["contains"] not in body:
+                                missing.append(f"{want['path']} lacks {want['contains']!r}")
+                        except urllib.error.HTTPError as e:
+                            missing.append(f"{want['path']}: HTTP {e.code}")
+                        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+                            missing.append(f"{want['path']}: {e}")
+                    if missing:
+                        problem = "; ".join(missing)
+                        answer = None
             if answer and want_log:
                 # The app can answer even when a start step failed (a failure is only a warning), so also wait for the line that says it worked.
                 out = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
@@ -303,6 +325,8 @@ def probe_one(ref, probe, identity, network=None):
             elif answer:
                 return True, answer
             time.sleep(2)
+        if problem:
+            return False, f"the app answered but {problem}"
         if want_log:
             return False, f"timed out waiting for the app to answer and log {want_log!r}"
         return False, "timed out waiting for the app to answer"
