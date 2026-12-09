@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+# Pi on the moose-terminal base. The build context is this folder (upstream.yml
+# says `npm:`, so there is no upstream source to fetch).
+#
+# MIT, so the pinned package lives in the image. A box does not download the CLI
+# at start, and the catalog version is the bytes on disk. This is the opposite
+# of images/claude-code, whose license allows running but not handing out copies.
+#
+# The base is pinned by tag and digest like any base image. Renovate moves it
+# after a new moose-terminal is published.
+FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+
+# fd: Pi's find tool asks for it, and without it Pi downloads fd from GitHub
+# into ~/.pi/agent/bin the first time a session runs one. Baking it keeps first
+# use working with no download. Debian installs it as `fdfind`, which Pi also
+# accepts. ripgrep, the other tool Pi wants, is already in the base.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fd-find \
+    && rm -rf /var/lib/apt/lists/*
+
+# The version upstream.yml pins (tools/build.py passes it).
+# The base sets NPM_CONFIG_PREFIX to the home, so a plain `npm install -g` would
+# land in the data bind and the bind would hide it. Install into /opt/pi: the
+# CLI belongs to the image, and the home stays the user's (logins, settings,
+# sessions, and the packages the user installs with `pi install`).
+# --ignore-scripts is upstream's own instruction for a normal install: it needs
+# no dependency lifecycle scripts.
+RUN mkdir -p /opt/pi \
+    && NPM_CONFIG_PREFIX=/opt/pi \
+       npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${VERSION}" \
+    && /opt/pi/bin/pi --version
+
+# The start step proves the baked CLI runs in the image (see start.d/pi.sh), so
+# the probe's log line means Pi itself is present.
+COPY --from=packaging start.d/pi.sh /opt/moose-terminal/start.d/pi.sh
+
+# PI_SKIP_VERSION_CHECK: Pi's startup version check (one call to pi.dev) is off.
+# The version moves only with a new image, so a "new version" notice would only
+# ever be wrong. The model catalog refresh is left on: it is data the app needs,
+# not a notice. MOOSE_TERMINAL_COMMAND: what a new session in a folder starts.
+# /opt/pi/bin holds the `pi` link and is root-owned under /opt, so `pi update`
+# fails safe (the runtime user has no write access to it).
+ENV PATH=/opt/pi/bin:$PATH \
+    PI_SKIP_VERSION_CHECK=1 \
+    MOOSE_TERMINAL_COMMAND=pi \
+    MOOSE_TERMINAL_NAME=Pi
