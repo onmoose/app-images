@@ -1,0 +1,25 @@
+diff --git a/html/src/components/terminal/xterm/index.ts b/html/src/components/terminal/xterm/index.ts
+index b332154..4bb8906 100644
+--- a/html/src/components/terminal/xterm/index.ts
++++ b/html/src/components/terminal/xterm/index.ts
+@@ -86,7 +86,19 @@ export class Xterm {
+     private terminal: Terminal;
+     private fitAddon = new FitAddon();
+     private overlayAddon = new OverlayAddon();
+-    private clipboardAddon = new ClipboardAddon();
++    // ttyd's client only writes a clipboard when the OSC 52 selection is "c".
++    // tmux sends an empty selection, which xterm reads as the default
++    // clipboard, so the write was dropped and a copy inside the terminal never
++    // reached the browser. The browser has one clipboard, so ignore the
++    // selection and write to it.
++    //
++    // The 0.1.0 typings say the constructor takes a provider. The published
++    // code takes (base64, provider), so pass the provider second.
++    // @ts-expect-error: the 0.1.0 typings are wrong, see the comment above.
++    private clipboardAddon = new ClipboardAddon(undefined, {
++        readText: () => navigator.clipboard.readText(),
++        writeText: (_selection, text) => navigator.clipboard.writeText(text),
++    });
+     private webLinksAddon = new WebLinksAddon();
+     private webglAddon?: WebglAddon;
+     private canvasAddon?: CanvasAddon;

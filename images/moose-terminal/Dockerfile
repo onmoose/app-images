@@ -3,8 +3,35 @@
 # the project page, the start script and the key bar in src/ are ours. The build
 # context is this folder (upstream.yml says `source: own`).
 #
-# Node is the base because the page server and many CLIs (Codex, grok-cli) need
-# it. Node 24 is the current LTS line.
+# ttyd serves xterm.js and connects it to a command over a WebSocket. Debian
+# trixie does not ship it, so it is built from upstream's source here, at one
+# pinned commit. The build is needed because the client is embedded in the
+# binary, and one line of the client is patched (ttyd-empty-selection.patch):
+# the client only writes a clipboard when the OSC 52 selection is "c", and
+# tmux sends an empty selection, which xterm reads as the default clipboard.
+# Without the patch a copy inside the terminal never reaches the browser.
+# `git apply` fails the build if upstream changes the line, so the patch cannot
+# rot silently. The commit moves by hand: Renovate's git-refs datasource tracks
+# ref names, not commits, so an annotation here would either fail or unpin it.
+FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS ttyd-build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       build-essential ca-certificates cmake git libjson-c-dev libwebsockets-dev libuv1-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+ARG TTYD_COMMIT=2922cb89f518bae4d0fcf4d757a7419638fc71fc
+COPY ttyd-empty-selection.patch /tmp/ttyd-empty-selection.patch
+RUN git clone --filter=blob:none https://github.com/tsl0922/ttyd.git /src \
+    && git -C /src checkout "$TTYD_COMMIT" \
+    && git -C /src apply /tmp/ttyd-empty-selection.patch
+# The client is built with Node and webpack, and CMake embeds the result in the
+# binary. The lock is immutable, so the build uses upstream's own dependency
+# versions.
+RUN cd /src/html && corepack enable && yarn install --immutable && yarn build
+RUN cmake -S /src -B /src/build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /src/build -j"$(nproc)"
+
+# moose-terminal itself. Node is the base because the page server and many CLIs
+# (Codex, grok-cli) need it. Node 24 is the current LTS line.
 FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0
 
 # Debian packages:
@@ -14,12 +41,16 @@ FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b
 #   mise and installers unpack with.
 # - libnss-wrapper: a name for a uid with no /etc/passwd line (see start.sh).
 # - tini: PID 1. It reaps processes an agent leaves behind when their shell ends.
+# - libjson-c5, libuv1t64, libwebsockets-evlib-uv: the run-time libraries of
+#   the ttyd build below. Debian builds libwebsockets with its event loop as a
+#   loadable plugin, and the upstream ttyd image was linked statically.
 # There is no apt at run time (no root, no capabilities), so what is here is
 # what the user has. Other languages install with mise into the home.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        ca-certificates curl git openssh-client ripgrep tmux python3 python3-venv \
        less nano procps jq unzip xz-utils bzip2 zstd libnss-wrapper tini \
+       libjson-c5 libuv1t64 libwebsockets-evlib-uv \
     && rm -rf /var/lib/apt/lists/*
 
 # Two tools Debian trixie does not ship, or ships too old, come from their own
@@ -46,15 +77,10 @@ RUN set -eux; cd /tmp; \
     rm -rf /tmp/*; \
     gh --version; mise --version
 
-# ttyd serves xterm.js and connects it to a command over a WebSocket. Debian
-# trixie does not ship it, and its GitHub releases stop at 1.7.7. That release's
-# page has no handler for OSC 52, the escape a program uses to put text on the
-# browser clipboard, so a copy inside the terminal changes nothing outside it.
-# The handler is in the client built from upstream's default branch, which
-# upstream publishes as an image on every push. The digest is the pin. The
-# `latest` tag is only a label, since no release tag holds this client, so
-# Renovate moves the digest when upstream publishes a new one.
-COPY --from=ghcr.io/tsl0922/ttyd:latest@sha256:974d056ecba8d000395a5971123640adf58b3bb300f643ff2abba190a0c19637 /usr/bin/ttyd /usr/local/bin/ttyd
+# ttyd serves xterm.js and connects it to a command over a WebSocket. It is
+# built in the stage above so its client can carry the one-line patch that
+# makes an OSC 52 copy reach the browser clipboard.
+COPY --from=ttyd-build /src/build/ttyd /usr/local/bin/ttyd
 RUN ttyd --version
 
 COPY --from=packaging src/ /opt/moose-terminal/

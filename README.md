@@ -67,7 +67,7 @@ probe:
 
 `probe.services` starts each companion on its own docker network before the app container, and attaches the app container to that same network, so it can reach a companion by the `name` given. Companions are plain helpers: only the app container under test runs with `--cap-drop ALL`, `no-new-privileges`, and both identities. Everything (companions and their network) is removed after the probe, pass or fail.
 
-`probe.expect` checks that a page holds a feature, not just that it answers. Each entry fetches `path` from the same port and fails when the body lacks `contains`. `moose-terminal` uses it to hold the ttyd client that handles OSC 52, the escape a program uses to put text on the browser clipboard.
+`probe.expect` checks that a page holds a feature, not just that it answers. Each entry fetches `path` from the same port and fails when the body lacks `contains`. `moose-terminal` uses it to hold the ttyd client that handles OSC 52, the escape a program uses to put text on the browser clipboard. The base builds that client from upstream's source and patches one check in it, because tmux sends an empty selection and the client only wrote for `c`.
 
 Keep `repo`, `ref_type`, `ref` and `commit` as the first four keys, in that order. Renovate finds them by that pattern. When `host:` is set, it must be the line right after `commit:`. When it is not set, `revision:` must be the line right after `commit:`. Renovate reads it to look up tags on that host, and skips the GitHub rules for that file.
 
@@ -106,7 +106,7 @@ These kinds have no upstream files, so the folder is the build context and needs
 
 The tag is `<version>-moose.<revision>` for an npm package or a release. For our own source it is the revision alone (`1`, `2`), so every change to the folder bumps `revision:`.
 
-A tool that our own Dockerfile downloads (ttyd in `moose-terminal`) is pinned with an `ARG <NAME>_VERSION=` line and a `# renovate: datasource=<name> depName=<name>` comment on the line above it. The Dockerfile checks the download against the checksum file of the same release.
+A tool that our own Dockerfile downloads (gh and mise in `moose-terminal`) is pinned with an `ARG <NAME>_VERSION=` line and a `# renovate: datasource=<name> depName=<name>` comment on the line above it. The Dockerfile checks the download against the checksum file of the same release. ttyd is built from upstream's source at a pinned commit instead, because its client is embedded in the binary and needs one patch. That commit moves by hand: Renovate's `git-refs` datasource tracks ref names, not commits. `git apply` fails the build when upstream changes the patched line, so the patch cannot rot silently. The patch is packaging for our terminal, and the same change is worth sending upstream; it stays here until a ttyd release carries it.
 
 ## Build one locally
 
