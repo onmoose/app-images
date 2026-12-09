@@ -10,6 +10,17 @@ if [ ! -w "$HOME" ]; then
   exit 1
 fi
 
+# XDG_RUNTIME_DIR is where a tool keeps a socket that only its user may reach,
+# such as Claude Code's cross-session messaging. The standard says it is 0700 and
+# belongs to the user. /tmp cannot be it: it is shared, and on a box with the
+# userns-remap it shows as uid 1000000, so a tool that checks the owner refuses
+# it. The check also walks every parent of the path, so a private directory
+# under /tmp is refused for the same reason. HOME is the data bind and belongs
+# to the runtime uid, so the runtime dir lives there.
+mkdir -p "$HOME/.run"
+chmod 0700 "$HOME/.run"
+export XDG_RUNTIME_DIR="$HOME/.run"
+
 # moose runs the app as a uid with no line in /etc/passwd. Some tools refuse that
 # (ssh: "No user exists for uid"; Node's os.userInfo() throws). nss_wrapper gives
 # the uid a name from a file in /tmp, with no root needed.
