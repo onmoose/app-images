@@ -66,7 +66,7 @@
       "schedule": ["before 6am on monday"]
     },
     {
-      "description": "moose-terminal: our own source, no upstream. Its Node base image and the tools its Dockerfile downloads (ttyd, gh, mise) move in one weekly pull request. Its tag is the revision alone, so each such pull request fails CI until someone bumps revision:.",
+      "description": "moose-terminal: our own source, no upstream. Its Node base image and the tools its Dockerfile downloads (gh, mise) move in one weekly pull request. ttyd is built from a pinned commit and moves by hand (see its Dockerfile). Its tag is the revision alone, so each such pull request fails CI until someone bumps revision:.",
       "matchFileNames": ["images/moose-terminal/**"],
       "groupName": "moose-terminal",
       "schedule": ["before 6am on monday"]

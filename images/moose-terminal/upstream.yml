@@ -11,7 +11,7 @@
 # The tag is the revision alone. Bump it for every change in this folder,
 # including a Renovate move of the Node base or a tool version.
 source: own
-revision: 3
+revision: 4
 # Our own files are MIT. The tools inside keep their own licenses: ttyd MIT,
 # tmux ISC, git GPL-2.0, gh MIT, ripgrep MIT, mise MIT, Node MIT, Python PSF.
 license: MIT
@@ -22,6 +22,9 @@ probe:
   # The ttyd client must carry the clipboard addon. It is what turns an OSC 52
   # copy from a program into the browser clipboard. A client without it drops
   # the copy. ttyd 1.7.7 has no addon, and the first release after it is not out.
+  # The image builds upstream's client from source and patches its selection
+  # check, because tmux sends an empty selection and the client only wrote for
+  # "c" (see the Dockerfile and ttyd-empty-selection.patch).
   expect:
     - path: /tty/
       contains: ClipboardAddon
