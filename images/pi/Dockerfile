@@ -19,16 +19,23 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # The version upstream.yml pins (tools/build.py passes it).
+ARG VERSION
 # The base sets NPM_CONFIG_PREFIX to the home, so a plain `npm install -g` would
 # land in the data bind and the bind would hide it. Install into /opt/pi: the
 # CLI belongs to the image, and the home stays the user's (logins, settings,
 # sessions, and the packages the user installs with `pi install`).
 # --ignore-scripts is upstream's own instruction for a normal install: it needs
 # no dependency lifecycle scripts.
-RUN mkdir -p /opt/pi \
-    && NPM_CONFIG_PREFIX=/opt/pi \
-       npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${VERSION}" \
-    && /opt/pi/bin/pi --version
+# The last line fails the build when the package is not the pinned version, so
+# a missing or wrong ARG cannot ship npm's `latest` under this tag.
+RUN set -eux; \
+    [ -n "${VERSION}" ] || { echo "VERSION is empty: pass --build-arg VERSION=<x.y.z>" >&2; exit 1; }; \
+    mkdir -p /opt/pi; \
+    NPM_CONFIG_PREFIX=/opt/pi \
+      npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${VERSION}"; \
+    got=$(/opt/pi/bin/pi --version); \
+    [ "$got" = "${VERSION}" ] || { echo "installed Pi ${got}, not ${VERSION}" >&2; exit 1; }; \
+    echo "Pi ${got}"
 
 # The start step proves the baked CLI runs in the image (see start.d/pi.sh), so
 # the probe's log line means Pi itself is present.
