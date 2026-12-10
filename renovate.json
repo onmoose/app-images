@@ -42,6 +42,12 @@
       "schedule": ["before 6am on monday"]
     },
     {
+      "description": "T3 Code: one image, its own upstream release, weekly schedule.",
+      "matchFileNames": ["images/t3code/**"],
+      "groupName": "T3 Code",
+      "schedule": ["before 6am on monday"]
+    },
+    {
       "description": "Lichen: one image, its own upstream tag on Tangled, weekly schedule.",
       "matchFileNames": ["images/lichen/**"],
       "groupName": "Lichen",

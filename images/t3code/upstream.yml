@@ -1,0 +1,17 @@
+# T3 Code: a web app that runs coding agents on the server, so you start and
+# approve their work from a browser or a phone. Upstream publishes no image, so
+# this folder wraps its release tarball.
+#
+# The tarball holds the `t3` binary, `client/`, `lib/` and `node_modules/`
+# (node-pty and koffi), so the image copies the whole folder. The base adds the
+# runtime an agent CLI needs, since the app installs and runs those itself.
+release: pingdotgg/t3code
+version: v0.1.15
+revision: 1
+license: MIT
+probe:
+  port: 3773
+  path: /
+  tmpfs: [/tmp]
+  data: [/data]
+  timeout: 120
