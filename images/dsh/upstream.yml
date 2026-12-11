@@ -1,0 +1,22 @@
+# DeepSeek Harness (`dsh`), DeepSeek's AI coding agent with an official web UI.
+# Upstream publishes no image, only the npm package, so this folder wraps it.
+#
+# The image bakes the package under /opt/dsh. The app runs its own process, a
+# small proxy of ours in front of it (see the Dockerfile), because every page
+# and API call needs the launch token that the process prints at start.
+npm: "@deepseek-ai/dsh"
+version: 0.2.2-rc.5
+revision: 1
+license: MIT
+probe:
+  port: 3080
+  path: /healthz
+  tmpfs: [/tmp]
+  data: [/moose]
+  env:
+    # The app advertises this URL in its own runtime context. The probe does
+    # not use the advertised address; it reaches the proxy on the mapped port.
+    MOOSE_APP_URL: http://127.0.0.1:3080
+  # A first start writes the profile under $DSH_HOME and builds the frontend
+  # index; the figure is the measured first start on the curation box.
+  timeout: 180
