@@ -3,7 +3,8 @@
 # the persisted home, when the home holds another build or none. So a new image
 # with a new pin updates the CLI, and an older image puts the older one back.
 # The image itself never holds Google's binary: the box downloads the exact
-# build from Google and checks the sha512 Google's own manifest publishes.
+# build from Google and checks the sha256 the release publishes, which pin.py
+# recorded at build time.
 #
 # Asking the binary its own version, rather than reading a marker file, is what
 # keeps the pin across Antigravity's self-update. On 1.5.29 the background
@@ -14,6 +15,8 @@ set -euo pipefail
 
 want="$ANTIGRAVITY_VERSION"
 bin="$HOME/.local/bin/agy"
+sum=/opt/moose-terminal/antigravity.sha256
+url="https://github.com/google-antigravity/antigravity-cli/releases/download/${want}/agy_cli_linux_x64.tar.gz"
 
 installed() { [ -x "$bin" ] && "$bin" --version 2>/dev/null | head -1 | awk '{print $1}' || true; }
 
@@ -30,10 +33,15 @@ mkdir -p "$cache"
 staging=$(mktemp -d "$cache/install.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 
-curl -fsSL --retry 3 "$ANTIGRAVITY_URL" -o "$staging/cli.tar.gz"
-got=$(sha512sum "$staging/cli.tar.gz" | cut -d' ' -f1)
-if [ "$got" != "$ANTIGRAVITY_SHA512" ]; then
-  echo "error: the download checksum is $got, not $ANTIGRAVITY_SHA512" >&2
+curl -fsSL --retry 3 "$url" -o "$staging/cli.tar.gz"
+got=$(sha256sum "$staging/cli.tar.gz" | cut -d' ' -f1)
+want_sum=$(head -1 "$sum")
+if [ -z "$want_sum" ]; then
+  echo "error: $sum is empty; the image was built without a checksum" >&2
+  exit 1
+fi
+if [ "$got" != "$want_sum" ]; then
+  echo "error: the download checksum is $got, not $want_sum" >&2
   exit 1
 fi
 
