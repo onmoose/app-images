@@ -25,11 +25,14 @@ FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66f
 
 # git, a shell and a search tool for the agent to use in the user's folders;
 # curl and CA certificates for its own network tools; tini as PID 1 so the
-# shells and terminals the app starts are reaped.
+# shells and terminals the app starts are reaped. The two font packages are for
+# the Office kit: its converter refuses to run with no fonts at all, and these
+# two cover the common document fonts (their PDF output also names any font it
+# still had to substitute).
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      ca-certificates curl git ripgrep tini; \
+      ca-certificates curl fonts-dejavu-core fonts-liberation git ripgrep tini; \
     rm -rf /var/lib/apt/lists/*
 
 # The version upstream.yml pins (tools/build.py passes it).

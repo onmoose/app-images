@@ -6,7 +6,7 @@
 # and API call needs the launch token that the process prints at start.
 npm: "@deepseek-ai/dsh"
 version: 0.2.2-rc.5
-revision: 1
+revision: 2
 license: MIT
 probe:
   port: 3080
