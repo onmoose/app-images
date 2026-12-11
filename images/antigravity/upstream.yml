@@ -1,30 +1,25 @@
 # Antigravity CLI, Google's terminal coding agent (`agy`), as a moose terminal
 # app on the moose-terminal base. Google publishes a binary, not an image.
 #
-# The image holds only the version and the download pin, never Google's binary.
-# Antigravity's Terms of Service allow running the unmodified harness and
-# wrapping it in a third-party user interface, and they give no permission to
-# hand out copies. So the box downloads the pinned build at start, the same way
+# The image holds only the version, never Google's binary. Antigravity's Terms
+# of Service allow running the unmodified harness and wrapping it in a
+# third-party user interface, and they give no permission to hand out copies.
+# So the box downloads the pinned build at start, the same way
 # images/claude-code does (onmoose/os docs/specs/TERMINAL_APPS.md # Images).
 #
-# version: is the build Google's own installer calls 1.5.29. Google publishes no
-# GitHub release for it, so `release:` here only carries that version into the
-# image tag and into the build arg. Renovate's github-releases datasource finds
-# nothing, which means a bump is by hand for now. The real pin is TARBALL_URL
-# plus TARBALL_SHA512 below: the URL carries an opaque build id
-# (4984632496750592) that cannot be built from the version, so all three move
-# together. A future version-watch reads Google's updater manifest
-# (https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json),
-# which returns version, url and sha512 together.
+# Google publishes every build as a GitHub release, tag = version, with the
+# linux tarball as an asset and a sha256 published for that asset. So the
+# download URL is built from the version and the checksum is no separate pin:
+# one Renovate bump of `version:` moves the whole thing. The tarball at
+# releases/download/<version>/agy_cli_linux_x64.tar.gz is byte for byte the one
+# Google's own installer fetches from storage.googleapis.com (checked on
+# 1.5.29: the same sha512, c1a8daa2...).
 release: google-antigravity/antigravity-cli
 version: 1.5.29
-revision: 1
-# What this image holds: moose-terminal and our start script. Antigravity
-# itself is Google's, and each box downloads it under Google's terms.
+revision: 2
+# What this image holds: moose-terminal, our start script and the pin script.
+# Antigravity itself is Google's, and each box downloads it under Google's terms.
 license: MIT
-build_args:
-  TARBALL_URL: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz"
-  TARBALL_SHA512: "c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26"
 probe:
   port: 7681
   path: /
