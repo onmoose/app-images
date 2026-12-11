@@ -112,6 +112,12 @@
       "matchFileNames": ["images/pi/**"],
       "groupName": "Pi",
       "schedule": ["before 6am on monday"]
+    },
+    {
+      "description": "DeepSeek Harness: one image, its own npm version (@deepseek-ai/dsh), weekly schedule. A base image move alone keeps the tag the same, so CI fails until someone bumps revision:.",
+      "matchFileNames": ["images/dsh/**"],
+      "groupName": "DeepSeek Harness",
+      "schedule": ["before 6am on monday"]
     }
   ],
   "customManagers": [
