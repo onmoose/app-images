@@ -21,7 +21,7 @@ ARG VERSION
 # pins the asset; it only moves with a version bump.
 RUN set -eux; cd /tmp; \
     curl -fsSLO "https://github.com/openai/codex/releases/download/${VERSION}/codex-package-x86_64-unknown-linux-musl.tar.gz"; \
-    echo "adddda54e486a41e38b700771d4bb0da1a1d51cc77a2b57dbd0ebfb08f06abf3  codex-package-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -; \
+    echo "385ad23ba6e5c83fecd3dba8e01f03b1aa3f86d183e0828a0e7af8699f0db850  codex-package-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -; \
     mkdir -p /opt/codex; \
     tar -xzf codex-package-x86_64-unknown-linux-musl.tar.gz -C /opt/codex; \
     rm -f codex-package-x86_64-unknown-linux-musl.tar.gz; \
@@ -35,8 +35,9 @@ COPY --from=packaging start.d/codex.sh /opt/moose-terminal/start.d/codex.sh
 # create its namespace inside the container, so upstream says to run with
 # --sandbox danger-full-access and let the container be the boundary. The flag is
 # baked in, not seeded into the config, so a user editing ~/.codex/config.toml
-# cannot turn the sandbox back on. Approval stays at Codex's default, on-request,
-# so the model still asks before it runs a command. MOOSE_TERMINAL_COMMAND: what
+# cannot turn the sandbox back on. Approval stays at Codex's default, on-request:
+# the model decides when to ask, so with the sandbox off it can run commands
+# without asking first. MOOSE_TERMINAL_COMMAND: what
 # a new session in a folder starts. /opt/codex/bin is on PATH, so `codex`
 # resolves to the baked binary.
 ENV PATH=/opt/codex/bin:$PATH \
