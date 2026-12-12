@@ -7,7 +7,7 @@
 # package of binaries (bin/codex, the code-mode host, the exec server), so
 # Renovate follows the rust-v* release tags here.
 release: openai/codex
-version: rust-v0.177.1
+version: rust-v0.177.3
 revision: 1
 license: Apache-2.0
 probe:
