@@ -85,9 +85,10 @@ def load(name):
     if kind == "release" and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(spec["release"])):
         die(f"{path}: release: must be owner/name of a GitHub repo")
     # YAML reads 1.10 as the number 1.1, so a version must come back as text.
+    # A release tag may carry a lowercase prefix, such as openai/codex's rust-v0.177.1.
     if kind in ("npm", "release") and not (isinstance(spec["version"], str)
-                                           and re.fullmatch(r"v?[0-9][0-9A-Za-z.+-]*", spec["version"])):
-        die(f"{path}: version: must be one exact version, like 1.2.3 (quote one with a single dot: \"1.10\")")
+                                           and re.fullmatch(r"(?:[a-z][a-z0-9]*-)?v?[0-9][0-9A-Za-z.+-]*", spec["version"])):
+        die(f"{path}: version: must be one exact version, like 1.2.3 or rust-v0.177.1 (quote one with a single dot: \"1.10\")")
     if not isinstance(spec["revision"], int) or spec["revision"] < 1:
         die(f"{path}: revision must be a whole number from 1")
     for want in (spec.get("probe") or {}).get("expect") or []:
