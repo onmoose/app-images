@@ -15,7 +15,7 @@
 # Google's own installer fetches from storage.googleapis.com (checked on
 # 1.5.29: the same sha512, c1a8daa2...).
 release: google-antigravity/antigravity-cli
-version: 1.5.29
+version: 1.5.30
 revision: 2
 # What this image holds: moose-terminal, our start script and the pin script.
 # Antigravity itself is Google's, and each box downloads it under Google's terms.
