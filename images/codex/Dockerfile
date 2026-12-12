@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# Codex CLI on the moose-terminal base. The build context is this folder
+# (upstream.yml says `release:`, so there is no upstream source to fetch).
+#
+# Apache-2.0, so the pinned package lives in the image. A box does not download
+# it at start, and the catalog version is the bytes on disk. This is the
+# opposite of images/claude-code, whose license allows running but not handing
+# out copies.
+#
+# The base is pinned by tag and digest like any base image. Renovate moves it
+# after a new moose-terminal is published.
+FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+
+# The version upstream.yml pins (tools/build.py passes it).
+ARG VERSION
+# The package holds the whole CLI: bin/codex, bin/codex-code-mode-host and
+# bin/codex-exec-server, plus codex-path/rg and codex-resources/bwrap (and the
+# voice libraries). codex finds its helpers next to its own binary, so the whole
+# package is extracted under /opt/codex and /opt/codex/bin goes on PATH. The bare
+# single-binary asset would warn that the code-mode host is missing. The sha256
+# pins the asset; it only moves with a version bump.
+RUN set -eux; cd /tmp; \
+    curl -fsSLO "https://github.com/openai/codex/releases/download/${VERSION}/codex-package-x86_64-unknown-linux-musl.tar.gz"; \
+    echo "adddda54e486a41e38b700771d4bb0da1a1d51cc77a2b57dbd0ebfb08f06abf3  codex-package-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/codex; \
+    tar -xzf codex-package-x86_64-unknown-linux-musl.tar.gz -C /opt/codex; \
+    rm -f codex-package-x86_64-unknown-linux-musl.tar.gz; \
+    /opt/codex/bin/codex --version
+
+# The start step seeds Codex's config on first start: it turns the startup update
+# check off and pins credential storage to a file (see start.d/codex.sh).
+COPY --from=packaging start.d/codex.sh /opt/moose-terminal/start.d/codex.sh
+
+# The sandbox must be off. Codex's Linux sandbox (bwrap plus seccomp) cannot
+# create its namespace inside the container, so upstream says to run with
+# --sandbox danger-full-access and let the container be the boundary. The flag is
+# baked in, not seeded into the config, so a user editing ~/.codex/config.toml
+# cannot turn the sandbox back on. Approval stays at Codex's default, on-request,
+# so the model still asks before it runs a command. MOOSE_TERMINAL_COMMAND: what
+# a new session in a folder starts. /opt/codex/bin is on PATH, so `codex`
+# resolves to the baked binary.
+ENV PATH=/opt/codex/bin:$PATH \
+    MOOSE_TERMINAL_COMMAND="codex --sandbox danger-full-access" \
+    MOOSE_TERMINAL_NAME="Codex"

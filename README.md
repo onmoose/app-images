@@ -90,7 +90,7 @@ license: MIT
 ```yaml
 # A binary on a GitHub release. Our Dockerfile downloads it; it gets the version as VERSION.
 release: owner/name              # the GitHub repo that publishes the release
-version: v1.2.3                  # the release tag (Renovate keeps it current)
+version: v1.2.3                  # the release tag (Renovate keeps it current); a lowercase prefix like `rust-v0.177.1` is allowed
 revision: 1
 license: Apache-2.0
 ```

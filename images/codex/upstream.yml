@@ -1,0 +1,21 @@
+# Codex CLI, OpenAI's AI coding agent, as a moose terminal app on the
+# moose-terminal base. OpenAI publishes no container image to run it, so this
+# image bakes the release package.
+#
+# Apache-2.0, so the pinned package is baked into the image: a box does not
+# download Codex at start (the opposite of images/claude-code). The release is a
+# package of binaries (bin/codex, the code-mode host, the exec server), so
+# Renovate follows the rust-v* release tags here.
+release: openai/codex
+version: rust-v0.177.1
+revision: 1
+license: Apache-2.0
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  # The page answers even when the baked package is missing, so the probe also
+  # waits for the line start.d/codex.sh prints once `codex --version` runs.
+  log: "codex is installed"
+  timeout: 120
