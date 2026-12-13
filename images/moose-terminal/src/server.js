@@ -12,7 +12,7 @@ const fs = require("fs");
 const http = require("http");
 const net = require("net");
 const path = require("path");
-const { PROJECTS, EXTRA, resolveFolder, sessionName, startSession, readRecent } = require("./lib");
+const { PROJECTS, EXTRA, resolveFolder, startSession, listSessions, readRecent } = require("./lib");
 
 const PORT = Number(process.env.PORT || 7681);
 const SOCK = "/tmp/moose-terminal/ttyd.sock";
@@ -41,6 +41,8 @@ for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => { ttyd.kill(); proces
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const folderUrl = (rel) => "/p/" + rel.split("/").map(encodeURIComponent).join("/");
+const sessionUrl = (rel, name) => folderUrl(rel) + "?s=" + encodeURIComponent(name);
+const SESSION = /^m[0-9a-f]{12}-[0-9a-f]{6}$/;
 
 const HEADERS = {
   "Content-Security-Policy": "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
@@ -94,18 +96,6 @@ function readForm(req) {
     req.on("end", () => resolve(new URLSearchParams(body)));
     req.on("error", reject);
   });
-}
-
-// Running tmux sessions, as folder path -> true.
-function runningSessions() {
-  const r = spawnSync("tmux", [...TMUX, "list-sessions", "-F", "#{session_name}\t#{@moose_folder}"], { encoding: "utf8" });
-  const out = new Map();
-  if (r.status !== 0) return out;
-  for (const line of r.stdout.split("\n")) {
-    const [name, rel] = line.split("\t");
-    if (name && rel && sessionName(rel) === name) out.set(rel, true);
-  }
-  return out;
 }
 
 function ago(ms) {
@@ -195,37 +185,33 @@ function authLabel(auth) {
 
 // --- pages -----------------------------------------------------------------
 
-function row(rel, label, recent, running) {
-  const on = running.has(rel);
-  const stop = on
-    ? `<form method="post" action="/stop" data-confirm="Stop the session in ${esc(label)}? Anything running in it ends.">
-<input type="hidden" name="folder" value="${esc(rel)}"><button class="btn btn-secondary btn-sm" type="submit">Stop</button></form>`
-    : "";
-  return `<li><a href="${esc(folderUrl(rel))}"><span class="dot ${on ? "on" : ""}" title="${on ? "Session running" : "No session"}"></span>
-<span class="name">${esc(label)}</span><span class="when">${esc(ago(recent[rel]))}</span></a>${stop}</li>`;
+// One running session row: a link that reopens it in a new tab, and a stop button.
+function sessionRow(rel, s) {
+  return `<li><a href="${esc(sessionUrl(rel, s.name))}" target="_blank" rel="noopener">
+<span class="dot on" title="Running"></span>
+<span class="name">Started ${esc(ago(s.created))}</span></a>
+<form method="post" action="/stop" data-confirm="Stop this session? Anything running in it ends.">
+<input type="hidden" name="session" value="${esc(s.name)}"><button class="btn btn-secondary btn-sm" type="submit">Stop</button></form></li>`;
 }
 
-// The session part of a project panel: a running session with a stop button, or
-// the "add session" form with the app's launch options (toggles, default off).
-function sessionArea(rel, label, running, method) {
-  if (running.has(rel)) {
-    return `<div class="session running"><span class="badge"><span class="dot dot-success"></span>Running</span>
-<form method="post" action="/stop" data-confirm="Stop the session in ${esc(label)}? Anything running in it ends.">
-<input type="hidden" name="folder" value="${esc(rel)}"><button class="btn btn-secondary btn-sm" type="submit">Stop</button></form></div>`;
-  }
+// A project panel: the folder name (not a link), an "Open terminal" link, the
+// list of its running sessions, and a "New session" button that reveals the
+// launch options and a Start button.
+function panel(rel, label, sessions, method) {
+  const rows = sessions.map((s) => sessionRow(rel, s)).join("");
   const opts = launchOptions(method).map((o) =>
     `<label class="toggle" data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
 <input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
 <span class="toggle-label">${esc(o.label)}</span></label>`).join("");
-  return `<form method="post" action="/start" class="session">
-<input type="hidden" name="folder" value="${esc(rel)}">${opts}
-<button class="btn btn-primary btn-sm" type="submit">Start</button></form>`;
-}
-
-function panel(rel, label, recent, running, method) {
   return `<div class="card"><div class="card-head">
-<a class="proj-name" href="${esc(folderUrl(rel))}">${esc(label)}</a><span class="when">${esc(ago(recent[rel]))}</span></div>
-${sessionArea(rel, label, running, method)}</div>`;
+<span class="proj-name">${esc(label)}</span>
+<a class="open" href="${esc(folderUrl(rel))}" target="_blank" rel="noopener">Open terminal</a></div>
+${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
+<details class="new-session"><summary>New session</summary>
+<form method="post" action="/start" class="session">
+<input type="hidden" name="folder" value="${esc(rel)}">${opts}
+<button class="btn btn-primary btn-sm" type="submit">Start</button></form></details>
+</div>`;
 }
 
 function authCard(auth) {
@@ -248,8 +234,13 @@ function authCard(auth) {
 
 function projectPage(res) {
   const recent = readRecent();
-  const running = runningSessions();
   const auth = authStatus();
+  const sessions = listSessions();
+  const byFolder = new Map();
+  for (const s of sessions) {
+    if (!byFolder.has(s.rel)) byFolder.set(s.rel, []);
+    byFolder.get(s.rel).push(s);
+  }
   const byRecent = (a, b) => (recent[b.rel] || 0) - (recent[a.rel] || 0) || a.label.localeCompare(b.label);
   const shown = new Set();
   let body = `<main><h1>${esc(APP)}</h1>`;
@@ -271,7 +262,7 @@ function projectPage(res) {
 
   if (projects || projectRows.length) {
     body += `<section><h2>Projects</h2>${projectRows.length
-      ? projectRows.map((r) => panel(r.rel, r.label, recent, running, auth.method)).join("")
+      ? projectRows.map((r) => panel(r.rel, r.label, byFolder.get(r.rel) || [], auth.method)).join("")
       : `<p class="empty">No projects yet.</p>`}</section>`;
   }
 
@@ -286,10 +277,11 @@ function projectPage(res) {
 </div><p class="hint">A private repo needs a GitHub login first: open any folder and run <code>gh auth login</code>.</p></section>`;
   }
 
-  // Sessions opened deeper than one level (a link to /p/projects/app/web) still show, so none runs unseen.
-  const other = [...running.keys()].filter((rel) => !shown.has(rel)).sort();
+  // Sessions in folders the page does not list (a link to /p/projects/app/web)
+  // still show, so none runs unseen.
+  const other = sessions.filter((s) => !shown.has(s.rel));
   if (other.length) {
-    body += `<section><h2>Other running sessions</h2><ul class="rows">${other.map((rel) => row(rel, rel, recent, running)).join("")}</ul></section>`;
+    body += `<section><h2>Other running sessions</h2><ul class="rows">${other.map((s) => sessionRow(s.rel, s)).join("")}</ul></section>`;
   }
 
   if (!projects && !projectRows.length) {
@@ -298,9 +290,9 @@ function projectPage(res) {
   send(res, 200, page(APP, body + "</main>"));
 }
 
-function terminalPage(res, folder) {
+function terminalPage(res, folder, session) {
   const label = folder.rel.replace(/^projects\//, "").replace(/^extra\//, "");
-  const src = `/tty/?arg=${encodeURIComponent(folder.rel)}`;
+  const src = `/tty/?arg=${encodeURIComponent(folder.rel)}${session ? `&arg=${encodeURIComponent(session)}` : ""}`;
   const keys = [["esc", "Esc"], ["ctrl", "Ctrl"], ["tab", "Tab"], ["left", "←"], ["up", "↑"], ["down", "↓"], ["right", "→"]]
     .map(([k, l]) => `<button type="button" data-key="${k}">${l}</button>`).join("");
   send(res, 200, page(`${label} · ${APP}`, `<header><a href="/">← Projects</a><span class="folder">${esc(label)}</span></header>
@@ -356,9 +348,9 @@ function newFolder(res, inRel, name) {
   redirect(res, folderUrl(`${parent.rel}/${name}`));
 }
 
-function stopSession(res, rel) {
-  // A folder that is gone can still have a session, so this takes the name as written.
-  spawnSync("tmux", [...TMUX, "kill-session", "-t", `=${sessionName(rel)}`], { stdio: "ignore" });
+function stopSession(res, name) {
+  if (!SESSION.test(name)) return errorPage(res, 400, "That session is not valid.");
+  spawnSync("tmux", [...TMUX, "kill-session", "-t", `=${name}`], { stdio: "ignore" });
   redirect(res, "/");
 }
 
@@ -450,7 +442,8 @@ function proxyUpgrade(req, socket, head) {
   if (url.pathname !== "/tty/ws") return refuse(404, "Not Found");
   if (!sameOrigin(req)) return refuse(403, "Forbidden");
   const args = url.searchParams.getAll("arg");
-  if (args.length !== 1 || !resolveFolder(args[0])) return refuse(403, "Forbidden");
+  if (args.length < 1 || args.length > 2 || !resolveFolder(args[0])) return refuse(403, "Forbidden");
+  if (args.length === 2 && !SESSION.test(args[1])) return refuse(403, "Forbidden");
   const up = net.connect(SOCK, () => {
     let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
@@ -484,7 +477,9 @@ async function handle(req, res) {
         }
         const folder = resolveFolder(rel);
         if (!folder) return errorPage(res, 404, "That folder is not one this app can open.");
-        return terminalPage(res, folder);
+        const session = url.searchParams.get("s") || "";
+        if (session && !SESSION.test(session)) return errorPage(res, 400, "That session address is not valid.");
+        return terminalPage(res, folder, session);
       }
       // A GET only shows the form: cloning needs a POST from this page, so a link on another site cannot start one.
       if (p === "/clone") return clonePage(res, url.searchParams.get("repo") || "", url.searchParams.get("into") || "");
@@ -495,7 +490,7 @@ async function handle(req, res) {
       const form = await readForm(req);
       if (p === "/clone") return cloneRepo(res, form.get("repo") || "", form.get("into") || "");
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
-      if (p === "/stop") return stopSession(res, form.get("folder") || "");
+      if (p === "/stop") return stopSession(res, form.get("session") || "");
       if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
       if (p === "/login") return startLogin(res);
       if (p === "/login-code") return submitCode(res, form.get("code") || "");

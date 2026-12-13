@@ -200,12 +200,25 @@ button.link:hover { text-decoration: underline; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* A project panel: its name and last-used header, and the session area. */
+/* A project panel: its name, an "Open terminal" link, the session list, and a
+   "New session" reveal. */
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.proj-name { font-weight: 500; color: var(--fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-name:hover { text-decoration: underline; }
+.proj-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-head .open { font-size: 0.8125rem; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.card-head .open:hover { text-decoration: underline; }
 .session { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
-.session.running { justify-content: space-between; }
+
+/* The "New session" reveal: a summary that reads as a small button, with the
+   launch-option toggles and Start inside. */
+.new-session { margin-top: 14px; }
+.new-session summary {
+  display: inline-block; cursor: pointer; list-style: none;
+  font-size: 0.8125rem; font-weight: 500; color: var(--fg);
+  border: 1px solid var(--line); border-radius: 9999px; padding: 4px 12px;
+}
+.new-session summary:hover, .new-session[open] summary { background: var(--muted); }
+.new-session summary::-webkit-details-marker { display: none; }
+.new-session .session { margin-top: 12px; }
 
 /* --- the terminal page ---------------------------------------------------- */
 
