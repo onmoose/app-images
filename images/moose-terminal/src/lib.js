@@ -7,6 +7,7 @@
 "use strict";
 
 const crypto = require("crypto");
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -58,6 +59,31 @@ function sessionName(rel) {
   return "m" + crypto.createHash("sha256").update(rel).digest("hex").slice(0, 16);
 }
 
+// Make the folder's tmux session and, when it is new, run session.sh in it.
+// `flags` are the launch-option flags to append to the app's command (empty for
+// a plain terminal). A session already running is left as is and true is still
+// returned, so the caller can attach to it. Returns false when the folder cannot
+// be opened.
+function startSession(rel, flags = "") {
+  const folder = resolveFolder(rel);
+  if (!folder) return false;
+  const name = sessionName(rel);
+  const has = spawnSync("tmux", ["-f", path.join(__dirname, "tmux.conf"), "has-session", "-t", `=${name}`], { stdio: "ignore" });
+  if (has.status !== 0) {
+    const args = ["-f", path.join(__dirname, "tmux.conf"), "new-session", "-d", "-s", name, "-c", folder.dir,
+      "-e", `MOOSE_FOLDER=${rel}`];
+    // Only pass the env var when there are flags: tmux rejects a name with an
+    // empty value, and a missing var is the same as empty to session.sh.
+    if (flags) args.push("-e", `MOOSE_LAUNCH_FLAGS=${flags}`);
+    args.push("/opt/moose-terminal/session.sh");
+    spawnSync("tmux", args, { stdio: "inherit" });
+    // The project page reads this back to list running sessions by folder.
+    // set-option takes a pane target, so the exact session name needs the ":" after it.
+    spawnSync("tmux", ["-f", path.join(__dirname, "tmux.conf"), "set-option", "-t", `=${name}:`, "@moose_folder", rel], { stdio: "ignore" });
+  }
+  return true;
+}
+
 // When each folder was last opened, kept in the persisted home.
 function stateDir() {
   return path.join(process.env.HOME || "/tmp", ".local", "state", "moose-terminal");
@@ -81,4 +107,4 @@ function markUsed(rel) {
   fs.renameSync(tmp, path.join(dir, "recent.json"));
 }
 
-module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, sessionName, readRecent, markUsed };
+module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, sessionName, startSession, readRecent, markUsed };

@@ -42,4 +42,16 @@ for step in /opt/moose-terminal/start.d/*.sh; do
   bash "$step" || echo "warning: start step $step failed (exit $?)" >&2
 done
 
+# The app image may ship /opt/moose-terminal/app.yml declaring its auth and
+# launch commands. The page server has no YAML parser, so this turns it into
+# JSON it can read. No file means no declaration: the page then shows no auth
+# or launch sections.
+if [ -f /opt/moose-terminal/app.yml ]; then
+  mkdir -p /tmp/moose-terminal
+  if ! python3 /opt/moose-terminal/load-declaration.py /opt/moose-terminal/app.yml > /tmp/moose-terminal/app.json; then
+    echo "warning: app.yml did not parse; the page shows no auth or launch options" >&2
+    rm -f /tmp/moose-terminal/app.json
+  fi
+fi
+
 exec node /opt/moose-terminal/server.js

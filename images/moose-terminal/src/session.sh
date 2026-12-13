@@ -7,7 +7,7 @@
 # PATH holds the home's bin folders. An interactive bash still reads
 # /etc/bash.bashrc and ~/.bashrc.
 if [ -n "${MOOSE_TERMINAL_COMMAND:-}" ]; then
-  bash -c "$MOOSE_TERMINAL_COMMAND"
+  bash -c "$MOOSE_TERMINAL_COMMAND${MOOSE_LAUNCH_FLAGS:+ $MOOSE_LAUNCH_FLAGS}"
   echo
   echo "$MOOSE_TERMINAL_COMMAND has ended. This is a shell in the same folder. Type $MOOSE_TERMINAL_COMMAND to start it again."
 fi

@@ -12,7 +12,7 @@ const fs = require("fs");
 const http = require("http");
 const net = require("net");
 const path = require("path");
-const { PROJECTS, EXTRA, resolveFolder, sessionName, readRecent } = require("./lib");
+const { PROJECTS, EXTRA, resolveFolder, sessionName, startSession, readRecent } = require("./lib");
 
 const PORT = Number(process.env.PORT || 7681);
 const SOCK = "/tmp/moose-terminal/ttyd.sock";
@@ -127,45 +127,156 @@ function subdirs(dir) {
   }
 }
 
+// --- the app declaration ---------------------------------------------------
+
+// The app image may ship an app.yml declaring its auth and launch commands.
+// start.sh turns it into JSON here (the page server has no YAML parser).
+function loadDeclaration() {
+  try {
+    return JSON.parse(fs.readFileSync("/tmp/moose-terminal/app.json", "utf8"));
+  } catch {
+    return null;
+  }
+}
+const DECL = loadDeclaration();
+
+const LOGIN_STATE = "/tmp/moose-terminal/login.json";
+
+// Run the declared auth status command. Exit 0 means logged in. The command
+// prints JSON whose authMethod field names the method ("claude.ai", "api_key",
+// "none", ...). A command that is not declared means there is no auth to show.
+function authStatus() {
+  const cmd = DECL && DECL.auth && DECL.auth.status;
+  if (!Array.isArray(cmd) || !cmd.length) return { loggedIn: false, method: "none" };
+  let r;
+  try {
+    r = spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8", timeout: 10000 });
+  } catch {
+    return { loggedIn: false, method: "none" };
+  }
+  const loggedIn = r.status === 0;
+  let method = loggedIn ? "unknown" : "none";
+  if (loggedIn && r.stdout) {
+    try {
+      method = JSON.parse(r.stdout).authMethod || "unknown";
+    } catch {
+      method = "unknown";
+    }
+  }
+  return { loggedIn, method };
+}
+
+// The login flow, if one is running: /login started login.py, which writes this.
+function readLogin() {
+  try {
+    return JSON.parse(fs.readFileSync(LOGIN_STATE, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// A launch option is offered only when its requires_auth matches the method.
+function launchOptions(method) {
+  return ((DECL && DECL.launch_options) || []).map((o) => ({
+    id: o.id,
+    label: o.label,
+    flag: o.flag,
+    requiresAuth: o.requires_auth || null,
+    available: !o.requires_auth || o.requires_auth === method,
+  }));
+}
+
+function authLabel(auth) {
+  if (!auth.loggedIn) return { text: "Not logged in", dot: "dot-muted" };
+  if (auth.method === "api_key") return { text: "Using an API key", dot: "dot-info" };
+  return { text: `Logged in with ${auth.method}`, dot: "dot-success" };
+}
+
 // --- pages -----------------------------------------------------------------
 
 function row(rel, label, recent, running) {
   const on = running.has(rel);
   const stop = on
     ? `<form method="post" action="/stop" data-confirm="Stop the session in ${esc(label)}? Anything running in it ends.">
-<input type="hidden" name="folder" value="${esc(rel)}"><button class="small">Stop</button></form>`
+<input type="hidden" name="folder" value="${esc(rel)}"><button class="btn btn-secondary btn-sm" type="submit">Stop</button></form>`
     : "";
   return `<li><a href="${esc(folderUrl(rel))}"><span class="dot ${on ? "on" : ""}" title="${on ? "Session running" : "No session"}"></span>
 <span class="name">${esc(label)}</span><span class="when">${esc(ago(recent[rel]))}</span></a>${stop}</li>`;
 }
 
+// The session part of a project panel: a running session with a stop button, or
+// the "add session" form with the app's launch options (toggles, default off).
+function sessionArea(rel, label, running, method) {
+  if (running.has(rel)) {
+    return `<div class="session running"><span class="badge"><span class="dot dot-success"></span>Running</span>
+<form method="post" action="/stop" data-confirm="Stop the session in ${esc(label)}? Anything running in it ends.">
+<input type="hidden" name="folder" value="${esc(rel)}"><button class="btn btn-secondary btn-sm" type="submit">Stop</button></form></div>`;
+  }
+  const opts = launchOptions(method).map((o) =>
+    `<label class="toggle" data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
+<input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
+<span class="toggle-label">${esc(o.label)}</span></label>`).join("");
+  return `<form method="post" action="/start" class="session">
+<input type="hidden" name="folder" value="${esc(rel)}">${opts}
+<button class="btn btn-primary btn-sm" type="submit">Start</button></form>`;
+}
+
+function panel(rel, label, recent, running, method) {
+  return `<div class="card"><div class="card-head">
+<a class="proj-name" href="${esc(folderUrl(rel))}">${esc(label)}</a><span class="when">${esc(ago(recent[rel]))}</span></div>
+${sessionArea(rel, label, running, method)}</div>`;
+}
+
+function authCard(auth) {
+  const a = authLabel(auth);
+  return `<section class="card" data-auth>
+<h3>Login</h3>
+<span class="badge auth-badge"><span class="dot ${a.dot}"></span><span class="auth-text">${esc(a.text)}</span></span>
+<div class="auth-actions"><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
+<div class="login-code" id="login-code" hidden>
+<a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
+<button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
+</section>`;
+}
+
 function projectPage(res) {
   const recent = readRecent();
   const running = runningSessions();
+  const auth = authStatus();
   const byRecent = (a, b) => (recent[b.rel] || 0) - (recent[a.rel] || 0) || a.label.localeCompare(b.label);
   const shown = new Set();
   let body = `<main><h1>${esc(APP)}</h1>`;
 
-  const projects = resolveFolder("projects");
-  if (projects) {
-    const rows = subdirs(PROJECTS).map((n) => resolveFolder(`projects/${n}`) && { rel: `projects/${n}`, label: n })
-      .filter(Boolean).sort(byRecent);
-    rows.forEach((r) => shown.add(r.rel));
-    body += `<section><h2>Projects</h2>
-<ul class="rows">${rows.map((r) => row(r.rel, r.label, recent, running)).join("") || `<li class="empty">No projects yet.</li>`}</ul>
-<div class="actions">
-<form method="post" action="/folders"><input type="hidden" name="in" value="projects">
-<input name="name" placeholder="New folder name" required pattern="[^/.][^/]*" aria-label="New folder name"><button>New folder</button></form>
-<form method="post" action="/clone"><input type="hidden" name="into" value="projects">
-<input name="repo" placeholder="https://github.com/owner/repo" required aria-label="Repository to clone"><button>Clone</button></form>
-</div><p class="hint">A private repo needs a GitHub login first: open any folder and run <code>gh auth login</code>.</p></section>`;
+  // Top: the login status, when the app declares an auth command.
+  if (DECL && DECL.auth && Array.isArray(DECL.auth.status) && DECL.auth.status.length) {
+    body += authCard(auth);
   }
 
-  const extras = subdirs(EXTRA).map((n) => resolveFolder(`extra/${n}`) && { rel: `extra/${n}`, label: n })
-    .filter(Boolean).sort(byRecent);
-  extras.forEach((r) => shown.add(r.rel));
-  if (extras.length) {
-    body += `<section><h2>Other folders</h2><ul class="rows">${extras.map((r) => row(r.rel, r.label, recent, running)).join("")}</ul></section>`;
+  // A project is a subfolder of projects/ or one of the extra folders the user added.
+  const projects = resolveFolder("projects");
+  const projectRows = [];
+  if (projects) {
+    projectRows.push(...subdirs(PROJECTS).map((n) => resolveFolder(`projects/${n}`) && { rel: `projects/${n}`, label: n }).filter(Boolean));
+  }
+  projectRows.push(...subdirs(EXTRA).map((n) => resolveFolder(`extra/${n}`) && { rel: `extra/${n}`, label: n }).filter(Boolean));
+  projectRows.sort(byRecent);
+  projectRows.forEach((r) => shown.add(r.rel));
+
+  if (projects || projectRows.length) {
+    body += `<section><h2>Projects</h2>${projectRows.length
+      ? projectRows.map((r) => panel(r.rel, r.label, recent, running, auth.method)).join("")
+      : `<p class="empty">No projects yet.</p>`}</section>`;
+  }
+
+  // New folder and clone, only where a projects folder exists to put them.
+  if (projects) {
+    body += `<section><h2>Add</h2>
+<div class="actions">
+<form method="post" action="/folders"><input type="hidden" name="in" value="projects">
+<input name="name" placeholder="New folder name" required pattern="[^/.][^/]*" aria-label="New folder name"><button class="btn btn-primary">New folder</button></form>
+<form method="post" action="/clone"><input type="hidden" name="into" value="projects">
+<input name="repo" placeholder="https://github.com/owner/repo" required aria-label="Repository to clone"><button class="btn btn-primary">Clone</button></form>
+</div><p class="hint">A private repo needs a GitHub login first: open any folder and run <code>gh auth login</code>.</p></section>`;
   }
 
   // Sessions opened deeper than one level (a link to /p/projects/app/web) still show, so none runs unseen.
@@ -174,7 +285,7 @@ function projectPage(res) {
     body += `<section><h2>Other running sessions</h2><ul class="rows">${other.map((rel) => row(rel, rel, recent, running)).join("")}</ul></section>`;
   }
 
-  if (!projects && !extras.length) {
+  if (!projects && !projectRows.length) {
     body += `<p class="empty">This app has no folders yet. Choose them on the app's page in moose.</p>`;
   }
   send(res, 200, page(APP, body + "</main>"));
@@ -244,10 +355,48 @@ function stopSession(res, rel) {
   redirect(res, "/");
 }
 
-const TYPES = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
+// Start the folder's session with the chosen launch options. The flags come from
+// the declaration, never from the request: only the option ids are read.
+function startSessionRequest(res, rel, ids) {
+  const folder = resolveFolder(rel);
+  if (!folder) return errorPage(res, 400, "That folder cannot be opened.");
+  const method = authStatus().method;
+  const flags = launchOptions(method)
+    .filter((o) => ids.includes(o.id) && o.available)
+    .map((o) => o.flag)
+    .join(" ");
+  startSession(folder.rel, flags);
+  redirect(res, "/");
+}
+
+// Start the login flow: run the declared login command in a pty (login.py),
+// which captures the URL and code. A login already running is left alone.
+function startLogin(res) {
+  const cmd = DECL && DECL.auth && DECL.auth.login;
+  if (!Array.isArray(cmd) || !cmd.length) return errorPage(res, 400, "This app has no login command.");
+  const cur = readLogin();
+  if (cur && (cur.state === "running" || cur.state === "waiting")) return redirect(res, "/");
+  fs.mkdirSync(path.dirname(LOGIN_STATE), { recursive: true });
+  const child = spawn("python3", ["/opt/moose-terminal/login.py", JSON.stringify(cmd), LOGIN_STATE], {
+    detached: true, stdio: "ignore",
+  });
+  child.unref();
+  redirect(res, "/");
+}
+
+// The page polls this: the auth status and, while a login is running, its URL and code.
+function statusJson(res) {
+  send(res, 200, JSON.stringify({ auth: authStatus(), login: readLogin() }), "application/json; charset=utf-8");
+}
+
+const TYPES = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2" };
 
 function staticFile(res, name) {
-  if (!/^[a-z]+\.(css|js)$/.test(name)) return errorPage(res, 404, "Not found.");
+  // Only the page's own assets: style.css, app.js and term.js at the top, and
+  // the self-hosted fonts under fonts/. Nothing else, so a URL cannot read a
+  // file outside the static folder.
+  const ok = /^[a-z]+\.(css|js)$/.test(name) || /^fonts\/[a-z-]+\/[a-z0-9-]+\.woff2$/.test(name);
+  if (!ok) return errorPage(res, 404, "Not found.");
   fs.readFile(path.join(STATIC, name), (err, data) => {
     if (err) return errorPage(res, 404, "Not found.");
     send(res, 200, data, TYPES[path.extname(name)], { "Cache-Control": "no-cache" });
@@ -296,6 +445,7 @@ async function handle(req, res) {
     if (p === "/tty" || p.startsWith("/tty/")) return proxyHttp(req, res);
     if (req.method === "GET" || req.method === "HEAD") {
       if (p === "/") return projectPage(res);
+      if (p === "/status") return statusJson(res);
       if (p === "/favicon.ico") return send(res, 204, "");
       if (p.startsWith("/static/")) return staticFile(res, p.slice(8));
       if (p.startsWith("/p/")) {
@@ -319,6 +469,8 @@ async function handle(req, res) {
       if (p === "/clone") return cloneRepo(res, form.get("repo") || "", form.get("into") || "");
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
       if (p === "/stop") return stopSession(res, form.get("folder") || "");
+      if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
+      if (p === "/login") return startLogin(res);
     }
     return errorPage(res, 404, "Not found.");
   } catch (e) {

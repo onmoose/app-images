@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Run an app's login command in a pseudo-terminal and report the login URL and
+code it prints, so the landing page can show them.
+
+The page server (Node) cannot allocate a terminal, and a login command only
+prints "use this URL instead of opening a browser" when it is attached to one.
+So the page server starts this script detached; it runs the command under a pty,
+keeps its output, and writes the state to a JSON file the server polls.
+
+Args: the login command as a JSON argv array, then the state file path.
+The state file is rewritten on every change:
+    {"state": "running"|"waiting"|"done"|"error", "url": str|None,
+     "code": str|None, "output": str}
+"running" means no URL seen yet; "waiting" means the URL (and code, when the
+command prints one) is shown and the user is finishing the login in the browser.
+
+Some commands print the URL only after a keystroke (Claude Code's headless login
+offers "press c to copy"). MOOSE_LOGIN_PROMPT (a regex) and MOOSE_LOGIN_REPLY
+(what to type) make this script send the reply once, when the output matches.
+That is the escape hatch; the default sends nothing.
+"""
+import json
+import os
+import pty
+import re
+import select
+import sys
+import time
+
+URL = re.compile(r"https://[^\s\"'<>]+")
+CODE = re.compile(r"\b[A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8})+\b")
+
+
+def write(path, state):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(tmp, path)
+
+
+def main():
+    argv = json.loads(sys.argv[1])
+    path = sys.argv[2]
+    prompt = os.environ.get("MOOSE_LOGIN_PROMPT")
+    reply = os.environ.get("MOOSE_LOGIN_REPLY")
+    replied = False
+    write(path, {"state": "running", "url": None, "code": None, "output": ""})
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ["TERM"] = "xterm-256color"
+        os.execvp(argv[0], argv)
+
+    buf = ""
+    url = code = None
+    deadline = time.time() + 600  # the user needs time to finish in the browser
+    while time.time() < deadline:
+        r, _, _ = select.select([fd], [], [], 1.0)
+        if r:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            buf += chunk.decode("utf-8", "replace")
+            if url is None:
+                m = URL.search(buf)
+                if m:
+                    url = m.group(0).rstrip(".,;)]")
+            if code is None:
+                m = CODE.search(buf)
+                if m:
+                    code = m.group(0)
+            if not replied and prompt and reply and re.search(prompt, buf):
+                os.write(fd, (reply + "\n").encode("utf-8"))
+                replied = True
+            state = "waiting" if (url or code) else "running"
+            write(path, {"state": state, "url": url, "code": code, "output": buf[-2000:]})
+
+        wpid, status = os.waitpid(pid, os.WNOHANG)
+        if wpid == pid:
+            state = "done" if (os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0) else "error"
+            write(path, {"state": state, "url": url, "code": code, "output": buf[-2000:]})
+            return
+
+    write(path, {"state": "waiting" if (url or code) else "error",
+                 "url": url, "code": code, "output": buf[-2000:]})
+
+
+if __name__ == "__main__":
+    main()
