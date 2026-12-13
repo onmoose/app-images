@@ -191,6 +191,15 @@ button.link:hover { text-decoration: underline; }
 #login-code-form { display: flex; gap: 6px; margin-top: 8px; }
 #login-code-form input { flex: 1; min-width: 0; }
 
+/* "Signing in…" while the command exchanges a submitted code. */
+#login-verifying { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+#login-verifying::before {
+  content: ""; width: 14px; height: 14px; border: 2px solid var(--line);
+  border-top-color: var(--accent); border-radius: 9999px;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* A project panel: its name and last-used header, and the session area. */
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .proj-name { font-weight: 500; color: var(--fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

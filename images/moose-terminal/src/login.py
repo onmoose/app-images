@@ -9,10 +9,11 @@ keeps its output, and writes the state to a JSON file the server polls.
 
 Args: the login command as a JSON argv array, then the state file path, then a
 code file path. The state file is rewritten on every change:
-    {"state": "running"|"waiting"|"done"|"error", "url": str|None,
+    {"state": "running"|"waiting"|"verifying"|"done"|"error", "url": str|None,
      "code": str|None, "output": str}
 "running" means no URL seen yet; "waiting" means the URL is shown and the user
-is finishing the login in the browser.
+is finishing the login in the browser; "verifying" means the page handed back an
+authorization code and the command is exchanging it.
 
 The code file is how the page hands back an authorization code. When a login
 cannot complete through the browser alone (Claude Code's headless flow shows a
@@ -69,6 +70,7 @@ def main():
 
     buf = ""
     url = code = None
+    verifying = False
     deadline = time.time() + 600  # the user needs time to finish in the browser
     while time.time() < deadline:
         # The page writes a pasted authorization code here; hand it to the login
@@ -80,6 +82,8 @@ def main():
                     pasted = f.read().strip()
                 if pasted:
                     os.write(fd, (pasted + "\n").encode("utf-8"))
+                    verifying = True
+                    write(path, {"state": "verifying", "url": url, "code": code, "output": clean(buf)[-2000:]})
                 os.remove(code_path)
         except OSError:
             pass
@@ -110,7 +114,7 @@ def main():
             if not replied and prompt and reply and re.search(prompt, text):
                 os.write(fd, (reply + "\n").encode("utf-8"))
                 replied = True
-            state = "waiting" if (url or code) else "running"
+            state = "verifying" if verifying else ("waiting" if (url or code) else "running")
             write(path, {"state": state, "url": url, "code": code, "output": text[-2000:]})
 
         wpid, status = os.waitpid(pid, os.WNOHANG)
@@ -119,7 +123,7 @@ def main():
             write(path, {"state": state, "url": url, "code": code, "output": clean(buf)[-2000:]})
             return
 
-    write(path, {"state": "waiting" if (url or code) else "error",
+    write(path, {"state": "verifying" if verifying else ("waiting" if (url or code) else "error"),
                  "url": url, "code": code, "output": clean(buf)[-2000:]})
 
 

@@ -24,7 +24,9 @@ function applyStatus(status) {
     badge.querySelector(".auth-text").textContent = a.text;
   }
 
-  const waiting = status.login && status.login.state === "waiting" && status.login.url;
+  const login = status.login;
+  const waiting = login && login.state === "waiting" && login.url;
+  const verifying = login && login.state === "verifying";
 
   const box = document.getElementById("login-code");
   if (box) {
@@ -32,19 +34,25 @@ function applyStatus(status) {
     if (waiting) {
       const url = box.querySelector(".url");
       const code = box.querySelector(".code");
-      url.href = status.login.url;
-      url.textContent = status.login.url;
-      code.textContent = status.login.code || "";
-      box.querySelector("[data-copy]").dataset.copy = status.login.url + (status.login.code ? " " + status.login.code : "");
+      url.href = login.url;
+      url.textContent = login.url;
+      code.textContent = login.code || "";
+      box.querySelector("[data-copy]").dataset.copy = login.url + (login.code ? " " + login.code : "");
     }
   }
 
-  // The code-paste input: only while the login URL is shown, so a headless flow
-  // that asks for a code back (Claude Code) can be completed.
+  // The code-paste input: only while the login URL is shown. Once a code is
+  // submitted, show "Signing in…" instead of the input.
   const hint = document.getElementById("login-hint");
   if (hint) hint.hidden = !waiting;
   const codeForm = document.getElementById("login-code-form");
   if (codeForm) codeForm.hidden = !waiting;
+  const verifyingEl = document.getElementById("login-verifying");
+  if (verifyingEl) verifyingEl.hidden = !verifying;
+
+  // A claude.ai login is the full setup, so the login button is not needed then.
+  const loginAction = document.getElementById("login-action");
+  if (loginAction) loginAction.hidden = status.auth.loggedIn && status.auth.method === "claude.ai";
 
   document.querySelectorAll(".toggle[data-requires-auth]").forEach((t) => {
     const want = t.dataset.requiresAuth;

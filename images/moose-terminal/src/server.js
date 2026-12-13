@@ -230,10 +230,11 @@ ${sessionArea(rel, label, running, method)}</div>`;
 
 function authCard(auth) {
   const a = authLabel(auth);
+  const connected = auth.loggedIn && auth.method === "claude.ai";
   return `<section class="card" data-auth>
 <h3>Login</h3>
 <span class="badge auth-badge"><span class="dot ${a.dot}"></span><span class="auth-text">${esc(a.text)}</span></span>
-<div class="auth-actions"><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
+<div class="auth-actions" id="login-action" ${connected ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
 <div class="login-code" id="login-code" hidden>
 <a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
 <button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
@@ -241,6 +242,7 @@ function authCard(auth) {
 <form method="post" action="/login-code" id="login-code-form" hidden>
 <input name="code" placeholder="Authorization code" aria-label="Authorization code" required>
 <button class="btn btn-primary" type="submit">Submit</button></form>
+<p class="hint" id="login-verifying" hidden>Signing in…</p>
 </section>`;
 }
 
@@ -391,11 +393,21 @@ function startLogin(res) {
 }
 
 // The page hands back the authorization code the browser showed. It is written
-// to a file login.py types at the login command's prompt.
+// to a file login.py types at the login command's prompt, and the state is set
+// to "verifying" at once so the page shows "Signing in…" instead of flashing the
+// input again (login.py takes up to a second to notice the file).
 function submitCode(res, code) {
   if (!code || code.length > 4096) return errorPage(res, 400, "Paste the full authorization code from the browser.");
   fs.mkdirSync(path.dirname(LOGIN_CODE), { recursive: true });
   fs.writeFileSync(LOGIN_CODE, code);
+  try {
+    const cur = readLogin() || {};
+    const tmp = LOGIN_STATE + ".submit";
+    fs.writeFileSync(tmp, JSON.stringify({ ...cur, state: "verifying" }));
+    fs.renameSync(tmp, LOGIN_STATE); // atomic, the same way login.py writes it
+  } catch {
+    // No state yet; login.py will write it.
+  }
   redirect(res, "/");
 }
 
