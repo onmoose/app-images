@@ -141,6 +141,7 @@ function loadDeclaration() {
 const DECL = loadDeclaration();
 
 const LOGIN_STATE = "/tmp/moose-terminal/login.json";
+const LOGIN_CODE = "/tmp/moose-terminal/login.code";
 
 // Run the declared auth status command. Exit 0 means logged in. The command
 // prints JSON whose authMethod field names the method ("claude.ai", "api_key",
@@ -236,6 +237,10 @@ function authCard(auth) {
 <div class="login-code" id="login-code" hidden>
 <a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
 <button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
+<p class="hint" id="login-hint" hidden>After you sign in, the browser shows a code. Paste it here.</p>
+<form method="post" action="/login-code" id="login-code-form" hidden>
+<input name="code" placeholder="Authorization code" aria-label="Authorization code" required>
+<button class="btn btn-primary" type="submit">Submit</button></form>
 </section>`;
 }
 
@@ -377,10 +382,20 @@ function startLogin(res) {
   const cur = readLogin();
   if (cur && (cur.state === "running" || cur.state === "waiting")) return redirect(res, "/");
   fs.mkdirSync(path.dirname(LOGIN_STATE), { recursive: true });
-  const child = spawn("python3", ["/opt/moose-terminal/login.py", JSON.stringify(cmd), LOGIN_STATE], {
+  fs.rmSync(LOGIN_CODE, { force: true }); // a stale code from an earlier login must not be typed again
+  const child = spawn("python3", ["/opt/moose-terminal/login.py", JSON.stringify(cmd), LOGIN_STATE, LOGIN_CODE], {
     detached: true, stdio: "ignore",
   });
   child.unref();
+  redirect(res, "/");
+}
+
+// The page hands back the authorization code the browser showed. It is written
+// to a file login.py types at the login command's prompt.
+function submitCode(res, code) {
+  if (!code || code.length > 4096) return errorPage(res, 400, "Paste the full authorization code from the browser.");
+  fs.mkdirSync(path.dirname(LOGIN_CODE), { recursive: true });
+  fs.writeFileSync(LOGIN_CODE, code);
   redirect(res, "/");
 }
 
@@ -471,6 +486,7 @@ async function handle(req, res) {
       if (p === "/stop") return stopSession(res, form.get("folder") || "");
       if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
       if (p === "/login") return startLogin(res);
+      if (p === "/login-code") return submitCode(res, form.get("code") || "");
     }
     return errorPage(res, 404, "Not found.");
   } catch (e) {

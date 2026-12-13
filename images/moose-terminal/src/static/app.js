@@ -24,9 +24,10 @@ function applyStatus(status) {
     badge.querySelector(".auth-text").textContent = a.text;
   }
 
+  const waiting = status.login && status.login.state === "waiting" && status.login.url;
+
   const box = document.getElementById("login-code");
   if (box) {
-    const waiting = status.login && status.login.state === "waiting" && status.login.url;
     box.hidden = !waiting;
     if (waiting) {
       const url = box.querySelector(".url");
@@ -37,6 +38,13 @@ function applyStatus(status) {
       box.querySelector("[data-copy]").dataset.copy = status.login.url + (status.login.code ? " " + status.login.code : "");
     }
   }
+
+  // The code-paste input: only while the login URL is shown, so a headless flow
+  // that asks for a code back (Claude Code) can be completed.
+  const hint = document.getElementById("login-hint");
+  if (hint) hint.hidden = !waiting;
+  const codeForm = document.getElementById("login-code-form");
+  if (codeForm) codeForm.hidden = !waiting;
 
   document.querySelectorAll(".toggle[data-requires-auth]").forEach((t) => {
     const want = t.dataset.requiresAuth;

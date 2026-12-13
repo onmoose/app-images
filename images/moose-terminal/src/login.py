@@ -7,12 +7,17 @@ prints "use this URL instead of opening a browser" when it is attached to one.
 So the page server starts this script detached; it runs the command under a pty,
 keeps its output, and writes the state to a JSON file the server polls.
 
-Args: the login command as a JSON argv array, then the state file path.
-The state file is rewritten on every change:
+Args: the login command as a JSON argv array, then the state file path, then a
+code file path. The state file is rewritten on every change:
     {"state": "running"|"waiting"|"done"|"error", "url": str|None,
      "code": str|None, "output": str}
-"running" means no URL seen yet; "waiting" means the URL (and code, when the
-command prints one) is shown and the user is finishing the login in the browser.
+"running" means no URL seen yet; "waiting" means the URL is shown and the user
+is finishing the login in the browser.
+
+The code file is how the page hands back an authorization code. When a login
+cannot complete through the browser alone (Claude Code's headless flow shows a
+code after the user authorizes), the page writes the pasted code to this file,
+and this script types it at the login command's prompt.
 
 Some commands print the URL only after a keystroke (Claude Code's headless login
 offers "press c to copy"). MOOSE_LOGIN_PROMPT (a regex) and MOOSE_LOGIN_REPLY
@@ -51,6 +56,7 @@ def write(path, state):
 def main():
     argv = json.loads(sys.argv[1])
     path = sys.argv[2]
+    code_path = sys.argv[3] if len(sys.argv) > 3 else path + ".code"
     prompt = os.environ.get("MOOSE_LOGIN_PROMPT")
     reply = os.environ.get("MOOSE_LOGIN_REPLY")
     replied = False
@@ -65,6 +71,19 @@ def main():
     url = code = None
     deadline = time.time() + 600  # the user needs time to finish in the browser
     while time.time() < deadline:
+        # The page writes a pasted authorization code here; hand it to the login
+        # command's prompt. Each paste is consumed once, so a rejected code can be
+        # followed by another.
+        try:
+            if os.path.exists(code_path):
+                with open(code_path, "r", encoding="utf-8") as f:
+                    pasted = f.read().strip()
+                if pasted:
+                    os.write(fd, (pasted + "\n").encode("utf-8"))
+                os.remove(code_path)
+        except OSError:
+            pass
+
         r, _, _ = select.select([fd], [], [], 1.0)
         if r:
             try:

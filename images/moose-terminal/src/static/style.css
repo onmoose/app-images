@@ -185,6 +185,12 @@ button.link:hover { text-decoration: underline; }
 /* The login card. */
 .auth-actions { margin-top: 14px; }
 
+/* The code-paste step of a headless login: an input for the authorization code
+   the browser shows, and a submit button. */
+#login-hint { margin: 12px 0 0; }
+#login-code-form { display: flex; gap: 6px; margin-top: 8px; }
+#login-code-form input { flex: 1; min-width: 0; }
+
 /* A project panel: its name and last-used header, and the session area. */
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .proj-name { font-weight: 500; color: var(--fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
