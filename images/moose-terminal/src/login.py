@@ -91,7 +91,12 @@ def main():
             except OSError:
                 chunk = b""
             if not chunk:
-                break
+                # The login command closed its terminal: it finished. Reap it and
+                # report how it ended, so the page stops waiting.
+                _, status = os.waitpid(pid, 0)
+                state = "done" if (os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0) else "error"
+                write(path, {"state": state, "url": url, "code": code, "output": clean(buf)[-2000:]})
+                return
             buf += chunk.decode("utf-8", "replace")
             text = clean(buf)
             if url is None:
