@@ -30,6 +30,16 @@ import time
 URL = re.compile(r"https://[^\s\"'<>]+")
 CODE = re.compile(r"\b[A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8})+\b")
 
+# A terminal command writes its URL inside escape sequences: OSC 8 wraps it as a
+# hyperlink (ESC ] 8 ;; url BEL ... ESC ] 8 ;; BEL) and ANSI CSI colors it. Strip
+# both before looking for the URL, so the page shows a clean address.
+ANSI = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+OSC = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
+
+
+def clean(text):
+    return OSC.sub("", ANSI.sub("", text))
+
 
 def write(path, state):
     tmp = path + ".tmp"
@@ -64,28 +74,29 @@ def main():
             if not chunk:
                 break
             buf += chunk.decode("utf-8", "replace")
+            text = clean(buf)
             if url is None:
-                m = URL.search(buf)
+                m = URL.search(text)
                 if m:
                     url = m.group(0).rstrip(".,;)]")
             if code is None:
-                m = CODE.search(buf)
+                m = CODE.search(text)
                 if m:
                     code = m.group(0)
-            if not replied and prompt and reply and re.search(prompt, buf):
+            if not replied and prompt and reply and re.search(prompt, text):
                 os.write(fd, (reply + "\n").encode("utf-8"))
                 replied = True
             state = "waiting" if (url or code) else "running"
-            write(path, {"state": state, "url": url, "code": code, "output": buf[-2000:]})
+            write(path, {"state": state, "url": url, "code": code, "output": text[-2000:]})
 
         wpid, status = os.waitpid(pid, os.WNOHANG)
         if wpid == pid:
             state = "done" if (os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0) else "error"
-            write(path, {"state": state, "url": url, "code": code, "output": buf[-2000:]})
+            write(path, {"state": state, "url": url, "code": code, "output": clean(buf)[-2000:]})
             return
 
     write(path, {"state": "waiting" if (url or code) else "error",
-                 "url": url, "code": code, "output": buf[-2000:]})
+                 "url": url, "code": code, "output": clean(buf)[-2000:]})
 
 
 if __name__ == "__main__":
