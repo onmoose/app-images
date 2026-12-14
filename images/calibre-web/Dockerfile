@@ -12,7 +12,7 @@
 # metadata group pulls in publish no wheel for this Python: faust-cchardet
 # (listed in the group) and pyppmd (needed by py7zr). So pip compiles them, which needs a C compiler. The compiler stays in this
 # stage and never reaches the runtime image.
-FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
+FROM python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
@@ -32,7 +32,7 @@ RUN python3 -c 'import tomllib; g = tomllib.load(open("pyproject.toml", "rb"))["
     && pip install --no-cache-dir -r requirements.txt -r extras.txt
 
 # Runtime stage.
-FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 # Runtime libraries upstream's README lists:
 # - libmagic1: python-magic (a core requirement) loads it to detect file types.
