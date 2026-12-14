@@ -21,8 +21,8 @@
 # 0.6.27 is a lightweight tag, so `commit:` is the commit the tag names.
 repo: janeczku/calibre-web
 ref_type: tag
-ref: 0.6.27
-commit: c3756a903e7d91b2ab7e12c1b5ff818a61cc1e16
+ref: 0.6.28
+commit: c9b2e581bca0dc0825241fdfc46221fd941d9d35
 revision: 3
 license: GPL-3.0-or-later
 probe:
