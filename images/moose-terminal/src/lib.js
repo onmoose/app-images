@@ -53,6 +53,16 @@ function resolveFolder(rel) {
   return { rel: parts.join("/"), dir: real };
 }
 
+// The app image may ship an app.yml declaring its auth, launch options and
+// sessions. start.sh turns it into JSON here; both server.js and attach.js read it.
+function loadDeclaration() {
+  try {
+    return JSON.parse(fs.readFileSync("/tmp/moose-terminal/app.json", "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // A project can have several tmux sessions, each its own agent conversation.
 // tmux names cannot hold "." or ":", so a name is the folder's short hash plus
 // a random suffix, and the folder is also stored in the session's @moose_folder
@@ -63,38 +73,25 @@ function newSessionName(rel) {
 }
 
 // Start a new tmux session for the folder and run session.sh in it. `flags` are
-// the launch-option flags to append to the app's command (empty for a plain
-// terminal). Returns the session name, or null when the folder cannot be opened.
-function startSession(rel, flags = "") {
+// the launch-option flags to append to the app's command, and `resumeArgs` the
+// arguments that resume a specific conversation (for example "--resume <id>").
+// Both are empty for a fresh plain terminal. Returns the session name, or null
+// when the folder cannot be opened.
+function startSession(rel, flags = "", resumeArgs = "") {
   const folder = resolveFolder(rel);
   if (!folder) return null;
   const name = newSessionName(rel);
   const args = ["-f", path.join(__dirname, "tmux.conf"), "new-session", "-d", "-s", name, "-c", folder.dir,
     "-e", `MOOSE_FOLDER=${rel}`];
-  // Only pass the env var when there are flags: tmux rejects a name with an
-  // empty value, and a missing var is the same as empty to session.sh.
+  // Only pass an env var when it has a value: tmux rejects an empty one, and a
+  // missing var is the same as empty to session.sh.
   if (flags) args.push("-e", `MOOSE_LAUNCH_FLAGS=${flags}`);
+  if (resumeArgs) args.push("-e", `MOOSE_RESUME_ARGS=${resumeArgs}`);
   args.push("/opt/moose-terminal/session.sh");
   spawnSync("tmux", args, { stdio: "inherit" });
   // set-option takes a pane target, so the exact session name needs the ":" after it.
   spawnSync("tmux", ["-f", path.join(__dirname, "tmux.conf"), "set-option", "-t", `=${name}:`, "@moose_folder", rel], { stdio: "ignore" });
   return name;
-}
-
-// The running sessions, newest first, as { name, rel, created } (created in ms).
-function listSessions() {
-  const r = spawnSync("tmux", ["-f", path.join(__dirname, "tmux.conf"), "list-sessions",
-    "-F", "#{session_name}\t#{@moose_folder}\t#{session_created}"], { encoding: "utf8" });
-  const out = [];
-  if (r.status !== 0) return out;
-  for (const line of r.stdout.split("\n")) {
-    const [name, rel, created] = line.split("\t");
-    if (name && rel && /^m[0-9a-f]{12}-[0-9a-f]{6}$/.test(name)) {
-      out.push({ name, rel, created: Number(created) * 1000 });
-    }
-  }
-  out.sort((a, b) => b.created - a.created);
-  return out;
 }
 
 // Attach to a running session by name. Returns the tmux exit status.
@@ -126,4 +123,4 @@ function markUsed(rel) {
   fs.renameSync(tmp, path.join(dir, "recent.json"));
 }
 
-module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, startSession, listSessions, attachTo, readRecent, markUsed };
+module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed };

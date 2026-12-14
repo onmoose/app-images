@@ -1,10 +1,12 @@
 // ttyd runs this for each terminal tab, with the folder from the URL as its
-// first argument and an optional session name as the second (ttyd -a). It checks
-// the folder again, attaches to the named session, or the folder's newest
-// session, or starts a fresh one.
+// first argument and an optional conversation id as the second (ttyd -a). It
+// checks both again, starts the app fresh or resuming that conversation, and
+// attaches to the new tmux session.
 "use strict";
 
-const { resolveFolder, listSessions, startSession, attachTo, markUsed } = require("./lib");
+const { resolveFolder, loadDeclaration, startSession, attachTo, markUsed } = require("./lib");
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const folder = resolveFolder(process.argv[2]);
 if (!folder || (process.argv.length !== 3 && process.argv.length !== 4)) {
@@ -12,24 +14,22 @@ if (!folder || (process.argv.length !== 3 && process.argv.length !== 4)) {
   process.exit(1);
 }
 
-let name = process.argv[3] || "";
-if (name) {
-  // A named session must exist and belong to this folder.
-  const s = listSessions().find((s) => s.name === name && s.rel === folder.rel);
-  if (!s) {
-    process.stdout.write("That session is not running. Go back and start a new one.\r\n");
+let resumeArgs = "";
+if (process.argv[3]) {
+  if (!UUID.test(process.argv[3])) {
+    process.stdout.write("That conversation is not valid.\r\n");
     process.exit(1);
   }
-} else {
-  // No name: attach to the folder's newest session, or start a fresh one.
-  const sessions = listSessions().filter((s) => s.rel === folder.rel);
-  name = sessions.length ? sessions[0].name : startSession(folder.rel, "");
-  if (!name) {
-    process.stdout.write("This folder cannot be opened.\r\n");
-    process.exit(1);
-  }
+  const decl = loadDeclaration();
+  const flag = (decl && decl.sessions && decl.sessions.resume_flag) || "--resume";
+  resumeArgs = `${flag} ${process.argv[3]}`;
 }
 
+const name = startSession(folder.rel, "", resumeArgs);
+if (!name) {
+  process.stdout.write("This folder cannot be opened.\r\n");
+  process.exit(1);
+}
 try {
   markUsed(folder.rel);
 } catch (e) {

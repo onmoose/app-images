@@ -148,6 +148,11 @@ button, .btn { font: inherit; font-weight: 500; cursor: pointer; }
 .rows li > a:hover .name { text-decoration: underline; }
 .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .when { color: var(--muted-fg); font-size: 0.8125rem; white-space: nowrap; }
+
+/* A conversation row: the name as the link, "started at" underneath. */
+.rows a.sess { display: block; }
+.rows a.sess .name { display: block; }
+.rows a.sess .sub { display: block; color: var(--muted-fg); font-size: 0.8125rem; margin-top: 2px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
 .dot.on { background: var(--success); border-color: var(--success); }
 .empty { color: var(--muted-fg); padding: 12px 0; }
