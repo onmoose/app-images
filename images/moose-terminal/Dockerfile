@@ -40,6 +40,9 @@ FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b
 # - less, nano, procps, jq, unzip, xz-utils, bzip2, zstd: everyday tools, and what
 #   mise and installers unpack with.
 # - libnss-wrapper: a name for a uid with no /etc/passwd line (see start.sh).
+# - python3-yaml: reads the app's app.yml declaration at start (see
+#   start.sh and load-declaration.py). The page server itself stays
+#   dependency-free and reads the JSON this produces.
 # - tini: PID 1. It reaps processes an agent leaves behind when their shell ends.
 # - libjson-c5, libuv1t64, libwebsockets-evlib-uv: the run-time libraries of
 #   the ttyd build below. Debian builds libwebsockets with its event loop as a
@@ -48,7 +51,7 @@ FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b
 # what the user has. Other languages install with mise into the home.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       ca-certificates curl git openssh-client ripgrep tmux python3 python3-venv \
+       ca-certificates curl git openssh-client ripgrep tmux python3 python3-venv python3-yaml \
        less nano procps jq unzip xz-utils bzip2 zstd libnss-wrapper tini \
        libjson-c5 libuv1t64 libwebsockets-evlib-uv \
     && rm -rf /var/lib/apt/lists/*
