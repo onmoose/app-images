@@ -10,7 +10,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:5@sha256:a8df2ba0792f39ca96bb3f97f05ed6b000c4926043747dcda401e4ba8546cea7
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
