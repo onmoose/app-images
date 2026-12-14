@@ -1,0 +1,28 @@
+# What Claude Code can do on the landing page. The moose-terminal base reads
+# this at start and turns it into the page's login card and launch options.
+#
+# auth.status: run to check login. It prints JSON; exit 0 means logged in. The
+#   base reads the authMethod field to say how (claude.ai, api_key, none, ...).
+# auth.login: run in a pseudo-terminal to start the login; it prints a URL and a
+#   code the page shows, then waits for the user to finish in the browser.
+#
+# sessions: where the CLI keeps its conversation transcripts (under HOME), and
+#   the flag that resumes one. {folder} is the project's absolute path with
+#   non-alphanumeric characters replaced by "-" (Claude Code's own encoding).
+#
+# A launch option is a toggle on "New session". Its flag is appended to the
+# session command, and it is offered only when requires_auth matches the method
+# from auth.status.
+auth:
+  status: ["claude", "auth", "status"]
+  login:  ["claude", "auth", "login"]
+sessions:
+  dir: ".claude/projects/{folder}"
+  resume_flag: "--resume"
+launch_options:
+  - id: remote_control
+    label: "Steer from your other devices"
+    flag: "--remote-control"
+    # Remote Control needs a claude.ai subscription login. It is refused with an
+    # API key, so the toggle is hidden unless the method is claude.ai.
+    requires_auth: claude.ai
