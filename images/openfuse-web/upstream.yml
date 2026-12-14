@@ -3,7 +3,7 @@
 repo: CopilotKit/openfuse
 ref_type: branch
 ref: main
-commit: 34007f164c87831ccdf32c2fcdeb6564c9fb3d8d
+commit: 40b772eea1684535e26219901ca54fac3ddf9bbb
 revision: 1
 license: MIT
 probe:
