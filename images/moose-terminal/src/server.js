@@ -1,13 +1,13 @@
 // The one HTTP port of a terminal app. It serves:
 //   /                         the project page
 //   /p/<folder>/<path>        the terminal page for that folder
-//   /clone?repo=<url>&into=<folder>   a page that clones a repo into a folder
+//   /browse?rel=<folder>      the folder picker's directory listing (JSON)
 //   /tty/...                  ttyd (xterm.js and its WebSocket), proxied from a unix socket
 // A <folder> is written as its path under /moose: "projects/<path>" or
 // "extra/<Name>/<path>". No dependencies: only Node's own modules.
 "use strict";
 
-const { execFile, spawn, spawnSync } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const net = require("net");
@@ -58,6 +58,10 @@ function send(res, status, body, type = "text/html; charset=utf-8", extra = {}) 
 function redirect(res, to) {
   res.writeHead(303, { ...HEADERS, Location: to });
   res.end();
+}
+
+function json(res, status, obj) {
+  send(res, status, JSON.stringify(obj), "application/json; charset=utf-8");
 }
 
 function page(title, body, opts = {}) {
@@ -253,16 +257,16 @@ function conversationRow(rel, c) {
 <span class="sub">Started ${esc(ago(c.started))}</span></a></li>`;
 }
 
-// A project panel: the folder name (not a link), an "Open terminal" link, the
+// A project panel: the folder path (not a link), an "Open terminal" link, the
 // list of its conversations, and a "New session" reveal with the launch options.
-function panel(rel, label, conversations, method) {
+function panel(rel, conversations, method) {
   const rows = conversations.map((c) => conversationRow(rel, c)).join("");
   const opts = launchOptions(method).map((o) =>
     `<label class="toggle" data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
 <input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
 <span class="toggle-label">${esc(o.label)}</span></label>`).join("");
   return `<div class="card"><div class="card-head">
-<span class="proj-name">${esc(label)}</span>
+<span class="proj-name">${esc(rel)}</span>
 <a class="open" href="${esc(folderUrl(rel))}" target="_blank" rel="noopener">Open terminal</a></div>
 ${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
 <details class="new-session"><summary>New session</summary>
@@ -314,19 +318,26 @@ function projectPage(res) {
 
   if (projects || projectRows.length) {
     body += `<section><h2>Projects</h2>${projectRows.length
-      ? projectRows.map((r) => panel(r.rel, r.label, listConversations(r), auth.method)).join("")
+      ? projectRows.map((r) => panel(r.rel, listConversations(r), auth.method)).join("")
       : `<p class="empty">No projects yet.</p>`}</section>`;
   }
 
-  // New folder and clone, only where a projects folder exists to put them.
+  // Add a project: one button that opens a basic folder picker over the
+  // projects tree, with a "New folder" input.
   if (projects) {
-    body += `<section><h2>Add</h2>
-<div class="actions">
-<form method="post" action="/folders"><input type="hidden" name="in" value="projects">
-<input name="name" placeholder="New folder name" required pattern="[^/.][^/]*" aria-label="New folder name"><button class="btn btn-primary">New folder</button></form>
-<form method="post" action="/clone"><input type="hidden" name="into" value="projects">
-<input name="repo" placeholder="https://github.com/owner/repo" required aria-label="Repository to clone"><button class="btn btn-primary">Clone</button></form>
-</div><p class="hint">A private repo needs a GitHub login first: open any folder and run <code>gh auth login</code>.</p></section>`;
+    body += `<section><button class="btn btn-secondary" id="add-project" type="button">Add project</button></section>
+<dialog id="add-dialog">
+<div class="add-head">
+<span class="crumb" id="add-crumb">projects</span>
+<form id="add-new" class="add-new">
+<input type="hidden" name="in" id="add-in" value="projects">
+<input name="name" id="add-name" placeholder="New folder" required pattern="[^/.][^/]*" aria-label="New folder name">
+<button class="btn btn-primary btn-sm" type="submit">Create</button>
+</form>
+<button class="close" type="button" id="add-close" aria-label="Close">×</button>
+</div>
+<ul class="rows" id="add-dirs"></ul>
+</dialog>`;
   }
 
   if (!projects && !projectRows.length) {
@@ -345,52 +356,34 @@ function terminalPage(res, folder, session) {
   { cls: "terminal", script: "term.js" }));
 }
 
-function clonePage(res, repo, into) {
-  send(res, 200, page(APP, `<main><h1>Clone a repository</h1>
-<form method="post" action="/clone" class="stack">
-<label>Repository <input name="repo" value="${esc(repo)}" required></label>
-<label>Into <input name="into" value="${esc(into || "projects")}" required></label>
-<button>Clone</button></form><p><a href="/">Back to projects</a></p></main>`));
-}
-
-// https://host/path, ssh://..., or the scp form git@host:path. Never a local path or
-// a git transport helper (ext::), and never a leading dash that git would read as an option.
-const REPO = /^(https:\/\/[^\s]+|ssh:\/\/[^\s]+|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s]+)$/;
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9._ -]*$/;
 
-function cloneRepo(res, repo, intoRel) {
-  const into = resolveFolder(intoRel);
-  if (!into) return errorPage(res, 400, "That folder cannot be used.");
-  if (!REPO.test(repo)) return errorPage(res, 400, "That is not a repository address this page can clone. Use an https:// address.");
-  const name = repo.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
-  if (!NAME.test(name)) return errorPage(res, 400, "The repository's name cannot be used as a folder name.");
-  const dest = path.join(into.dir, name);
-  if (fs.existsSync(dest)) return errorPage(res, 409, `A folder named ${name} is already there.`);
-  // The credential helper uses the user's own `gh auth login`, when there is one.
-  // No prompts: there is no terminal here to answer them.
-  execFile("git", ["-c", "credential.helper=!gh auth git-credential", "clone", "--", repo, dest], {
-    timeout: 15 * 60 * 1000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new" },
-  }, (err, _out, stderr) => {
-    if (err) {
-      fs.rmSync(dest, { recursive: true, force: true });
-      return errorPage(res, 502, `The clone failed: ${String(stderr).trim().split("\n").slice(-3).join(" ")}`);
-    }
-    redirect(res, folderUrl(`${into.rel}/${name}`));
-  });
+// The folder picker's view of a directory: its subfolders and the parent path.
+function browseJson(res, rel) {
+  const folder = resolveFolder(rel);
+  if (!folder || (folder.rel !== "projects" && !folder.rel.startsWith("projects/"))) {
+    return json(res, 400, { error: "That folder cannot be browsed." });
+  }
+  const dirs = subdirs(folder.dir).map((n) => ({ name: n, rel: `${folder.rel}/${n}` }));
+  const parts = folder.rel.split("/");
+  const parent = parts.length > 1 ? parts.slice(0, -1).join("/") : null;
+  json(res, 200, { rel: folder.rel, parent, dirs });
 }
 
+// Make a folder in the picker. Returns JSON; the page re-lists after.
 function newFolder(res, inRel, name) {
   const parent = resolveFolder(inRel);
-  if (!parent) return errorPage(res, 400, "That folder cannot be used.");
-  if (!NAME.test(name) || name.length > 255) return errorPage(res, 400, "Use a name without / and that does not start with a dot.");
+  if (!parent || (parent.rel !== "projects" && !parent.rel.startsWith("projects/"))) {
+    return json(res, 400, { error: "That folder cannot be used." });
+  }
+  if (!NAME.test(name) || name.length > 255) return json(res, 400, { error: "Use a name without / and that does not start with a dot." });
   const dest = path.join(parent.dir, name);
   try {
     fs.mkdirSync(dest);
   } catch (e) {
-    return errorPage(res, 409, e.code === "EEXIST" ? `A folder named ${name} is already there.` : `The folder could not be made: ${e.message}`);
+    return json(res, 409, { error: e.code === "EEXIST" ? `A folder named ${name} is already there.` : `The folder could not be made: ${e.message}` });
   }
-  redirect(res, folderUrl(`${parent.rel}/${name}`));
+  json(res, 200, { ok: true, rel: `${parent.rel}/${name}` });
 }
 
 // Start the folder's session with the chosen launch options. The flags come from
@@ -505,6 +498,7 @@ async function handle(req, res) {
     if (req.method === "GET" || req.method === "HEAD") {
       if (p === "/") return projectPage(res);
       if (p === "/status") return statusJson(res);
+      if (p === "/browse") return browseJson(res, url.searchParams.get("rel") || "projects");
       if (p === "/favicon.ico") return send(res, 204, "");
       if (p.startsWith("/static/")) return staticFile(res, p.slice(8));
       if (p.startsWith("/p/")) {
@@ -520,14 +514,11 @@ async function handle(req, res) {
         if (session && !CONVERSATION.test(session)) return errorPage(res, 400, "That conversation is not valid.");
         return terminalPage(res, folder, session);
       }
-      // A GET only shows the form: cloning needs a POST from this page, so a link on another site cannot start one.
-      if (p === "/clone") return clonePage(res, url.searchParams.get("repo") || "", url.searchParams.get("into") || "");
       return errorPage(res, 404, "Not found.");
     }
     if (req.method === "POST") {
       if (!sameOrigin(req)) return errorPage(res, 403, "This request did not come from this app's own page.");
       const form = await readForm(req);
-      if (p === "/clone") return cloneRepo(res, form.get("repo") || "", form.get("into") || "");
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
       if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
       if (p === "/login") return startLogin(res);

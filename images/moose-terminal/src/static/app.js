@@ -90,3 +90,74 @@ if (document.querySelector("[data-auth], .toggle[data-requires-auth]")) {
   poll();
   setInterval(poll, 3000);
 }
+
+// The "Add project" folder picker: a basic navigation over the projects tree.
+const addBtn = document.getElementById("add-project");
+const addDialog = document.getElementById("add-dialog");
+if (addBtn && addDialog) {
+  const crumb = document.getElementById("add-crumb");
+  const dirs = document.getElementById("add-dirs");
+  const newForm = document.getElementById("add-new");
+  const inField = document.getElementById("add-in");
+  const nameField = document.getElementById("add-name");
+
+  function render(list, parent) {
+    dirs.replaceChildren();
+    if (parent) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#";
+      a.textContent = "..";
+      a.addEventListener("click", (e) => { e.preventDefault(); browse(parent); });
+      li.appendChild(a);
+      dirs.appendChild(li);
+    }
+    if (!list.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No folders.";
+      dirs.appendChild(li);
+    }
+    for (const d of list) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#";
+      a.textContent = d.name;
+      a.addEventListener("click", (e) => { e.preventDefault(); browse(d.rel); });
+      li.appendChild(a);
+      dirs.appendChild(li);
+    }
+  }
+
+  async function browse(rel) {
+    const r = await fetch("/browse?rel=" + encodeURIComponent(rel));
+    if (!r.ok) return;
+    const data = await r.json();
+    crumb.textContent = data.rel;
+    inField.value = data.rel;
+    render(data.dirs, data.parent);
+  }
+
+  addBtn.addEventListener("click", () => {
+    addDialog.showModal();
+    browse("projects");
+  });
+
+  newForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = nameField.value.trim();
+    if (!name) return;
+    const body = new URLSearchParams({ in: inField.value, name });
+    const r = await fetch("/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (r.ok) {
+      nameField.value = "";
+      browse(inField.value);
+    }
+  });
+
+  document.getElementById("add-close").addEventListener("click", () => addDialog.close());
+}
