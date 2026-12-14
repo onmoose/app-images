@@ -4,7 +4,7 @@
 repo: simplifaisoul/osiris
 ref_type: branch
 ref: master
-commit: 361f2a390076850eacc58aba149f488e7609c3ad
+commit: e06c179d5bbe3f582b60a3d14bad6f3fb162de73
 revision: 1
 license: MIT
 dockerfile: Dockerfile
