@@ -41,12 +41,19 @@ function applyStatus(status) {
     }
   }
 
-  // The code-paste input: only while the login URL is shown. Once a code is
-  // submitted, show "Signing in…" instead of the input.
+  // A login that prints a code is a device-code flow: the user enters that code
+  // in the browser, and nothing is pasted back. A login that prints only a URL
+  // (Claude Code) is the paste-back flow: the browser shows a code to paste.
+  const deviceCode = Boolean(login && login.code);
   const hint = document.getElementById("login-hint");
-  if (hint) hint.hidden = !waiting;
+  if (hint) {
+    hint.hidden = !waiting;
+    if (waiting) hint.textContent = deviceCode
+      ? "Open the link and enter this code."
+      : "After you sign in, the browser shows a code. Paste it here.";
+  }
   const codeForm = document.getElementById("login-code-form");
-  if (codeForm) codeForm.hidden = !waiting;
+  if (codeForm) codeForm.hidden = !waiting || deviceCode;
   const verifyingEl = document.getElementById("login-verifying");
   if (verifyingEl) verifyingEl.hidden = !verifying;
 
