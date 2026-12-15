@@ -1,0 +1,38 @@
+# What Grok Build can do on the landing page. The moose-terminal base reads this
+# at start and turns it into the page's login card and launch options.
+#
+# auth.status: run to check login. It prints JSON; exit 0 means logged in. The
+#   base reads the authMethod field to say how (grok, api_key, ...). Grok's own
+#   `grok whoami` prints text, so this runs grok-auth-status.py, which checks
+#   ~/.grok/auth.json and the XAI_API_KEY variable.
+# auth.login: run in a pseudo-terminal to start the login. `grok login` starts a
+#   local callback server the browser outside the container cannot reach, so the
+#   login is `grok login --device-auth`. That prints a URL and a one-time code
+#   the user enters in the browser, then Grok polls until the user is done.
+# auth.logout: run when the user clicks Disconnect, to remove the login and show
+#   the "Get login URL" button again.
+#
+# sessions: Grok stores each session as a directory under
+#   ~/.grok/sessions/<encoded-cwd>/<session-id>/, with a summary.json inside.
+#   That nested layout does not fit the base's flat listing, so sessions.list
+#   names a command that walks it and prints [{id, name, started}] for the base
+#   (see grok-sessions.py). resume_flag is the flag that resumes one:
+#   `grok --resume <session-id>`.
+#
+# A launch option is a toggle on "New session". Its flag is appended to the
+# session command, and it is offered only when requires_auth matches the method
+# from auth.status.
+auth:
+  status: ["python3", "/opt/moose-terminal/grok-auth-status.py"]
+  login:  ["grok", "login", "--device-auth"]
+  logout: ["grok", "logout"]
+sessions:
+  resume_flag: "--resume"
+  list: ["python3", "/opt/moose-terminal/grok-sessions.py"]
+launch_options:
+  - id: always_approve
+    label: "Run commands without asking"
+    flag: "--always-approve"
+    # Grok asks before running commands by default. This turns that off, so the
+    # agent runs everything without asking. It is a power-user choice: use it
+    # only in a project you trust.
