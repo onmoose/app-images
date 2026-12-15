@@ -9,7 +9,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:7@sha256:c750f045ad1d34881e6628a25691277fa89f63cdca950f0dc33d3e28b6fbf5cf
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -30,6 +30,12 @@ RUN set -eux; cd /tmp; \
 # The start step seeds Codex's config on first start: it turns the startup update
 # check off and pins credential storage to a file (see start.d/codex.sh).
 COPY --from=packaging start.d/codex.sh /opt/moose-terminal/start.d/codex.sh
+
+# The landing page reads app.yml at start: the auth, sessions and launch options
+# above. The two scripts are small helpers of ours that wrap Codex's own files
+# and commands (the base runs them as `python3`).
+COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging codex-auth-status.py codex-sessions.py /opt/moose-terminal/
 
 # The sandbox must be off. Codex's Linux sandbox (bwrap plus seccomp) cannot
 # create its namespace inside the container, so upstream says to run with
