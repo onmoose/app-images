@@ -123,4 +123,27 @@ function markUsed(rel) {
   fs.renameSync(tmp, path.join(dir, "recent.json"));
 }
 
-module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed };
+// The folders the user added as projects, newest first. The page lists these,
+// not every subfolder of projects/, so a project is added with "Add project",
+// not auto-discovered. A folder the user later deletes stays in the file and is
+// skipped on the page (resolveFolder returns null for it).
+function readProjects() {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(stateDir(), "projects.json"), "utf8"));
+    return Array.isArray(list) ? list.filter((r) => typeof r === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function addProject(rel) {
+  const list = readProjects().filter((r) => r !== rel);
+  list.unshift(rel);
+  const dir = stateDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `projects.json.${process.pid}`);
+  fs.writeFileSync(tmp, JSON.stringify(list));
+  fs.renameSync(tmp, path.join(dir, "projects.json"));
+}
+
+module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed, readProjects, addProject };
