@@ -12,7 +12,7 @@ const fs = require("fs");
 const http = require("http");
 const net = require("net");
 const path = require("path");
-const { PROJECTS, EXTRA, resolveFolder, loadDeclaration, startSession, readRecent } = require("./lib");
+const { EXTRA, resolveFolder, loadDeclaration, startSession, readRecent, readProjects, addProject } = require("./lib");
 
 const PORT = Number(process.env.PORT || 7681);
 const SOCK = "/tmp/moose-terminal/ttyd.sock";
@@ -279,10 +279,13 @@ ${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
 function authCard(auth) {
   const a = authLabel(auth);
   const connected = auth.loggedIn && auth.method === "claude.ai";
+  // A logout command is declared only when the app can break its login.
+  const canLogout = DECL && DECL.auth && Array.isArray(DECL.auth.logout) && DECL.auth.logout.length;
   return `<section class="card" data-auth>
 <h3>Login</h3>
 <span class="badge auth-badge"><span class="dot ${a.dot}"></span><span class="auth-text">${esc(a.text)}</span></span>
 <div class="auth-actions" id="login-action" ${connected ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
+${canLogout ? `<div class="auth-actions" id="logout-action" ${connected ? "" : "hidden"}><form method="post" action="/logout"><button class="btn btn-secondary">Disconnect</button></form></div>` : ""}
 <div class="login-code" id="login-code" hidden>
 <a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
 <button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
@@ -305,15 +308,20 @@ function projectPage(res) {
     body += authCard(auth);
   }
 
-  // A project is a subfolder of projects/ or one of the extra folders the user added.
+  // A project is a folder the user added with "Add project" (kept in the saved
+  // list), plus each extra folder the user pointed the app at. Extra folders are
+  // already a choice made in moose, so they always show; a projects/ folder is
+  // added explicitly, not auto-discovered, so the user can pick a nested one.
   const projects = resolveFolder("projects");
   const projectRows = [];
-  const addFolder = (prefix, name) => {
-    const f = resolveFolder(`${prefix}/${name}`);
-    if (f) projectRows.push({ rel: f.rel, label: name, dir: f.dir });
-  };
-  if (projects) for (const n of subdirs(PROJECTS)) addFolder("projects", n);
-  for (const n of subdirs(EXTRA)) addFolder("extra", n);
+  for (const rel of readProjects()) {
+    const f = resolveFolder(rel);
+    if (f) projectRows.push({ rel: f.rel, label: f.rel, dir: f.dir });
+  }
+  for (const n of subdirs(EXTRA)) {
+    const f = resolveFolder(`extra/${n}`);
+    if (f) projectRows.push({ rel: f.rel, label: n, dir: f.dir });
+  }
   projectRows.sort(byRecent);
 
   if (projects || projectRows.length) {
@@ -322,21 +330,30 @@ function projectPage(res) {
       : `<p class="empty">No projects yet.</p>`}</section>`;
   }
 
-  // Add a project: one button that opens a basic folder picker over the
-  // projects tree, with a "New folder" input.
+  // Add a project: one button that opens a folder navigator over the projects
+  // tree. The header is a breadcrumb path, each part a link to that folder,
+  // plus a "New folder" button that reveals a row to type a name and create it.
+  // The body lists subfolders: click a name to go inside, or select a folder and
+  // press Select at the bottom to add it to the saved project list.
   if (projects) {
     body += `<section><button class="btn btn-secondary" id="add-project" type="button">Add project</button></section>
 <dialog id="add-dialog">
 <div class="add-head">
-<span class="crumb" id="add-crumb">projects</span>
-<form id="add-new" class="add-new">
+<nav class="crumbs" id="add-crumbs" aria-label="Folder path"></nav>
+<button class="btn btn-secondary btn-sm" id="add-new-btn" type="button">New folder</button>
+<button class="close" type="button" id="add-close" aria-label="Close">×</button>
+</div>
+<form id="add-new" class="add-new" hidden>
 <input type="hidden" name="in" id="add-in" value="projects">
 <input name="name" id="add-name" placeholder="New folder" required pattern="[^/.][^/]*" aria-label="New folder name">
 <button class="btn btn-primary btn-sm" type="submit">Create</button>
+<button class="close" type="button" id="add-new-close" aria-label="Cancel">×</button>
 </form>
-<button class="close" type="button" id="add-close" aria-label="Close">×</button>
-</div>
 <ul class="rows" id="add-dirs"></ul>
+<p class="add-hint">Choose the folder where the project will run</p>
+<div class="add-foot">
+<button class="btn btn-primary" id="add-select" type="button" disabled>Select</button>
+</div>
 </dialog>`;
   }
 
@@ -386,6 +403,17 @@ function newFolder(res, inRel, name) {
   json(res, 200, { ok: true, rel: `${parent.rel}/${name}` });
 }
 
+// Add a folder to the saved project list. The picker only offers subfolders of
+// projects/, so a project is "projects/<path>", never the projects root itself.
+function addProjectRequest(res, rel) {
+  const folder = resolveFolder(rel);
+  if (!folder || !folder.rel.startsWith("projects/")) {
+    return json(res, 400, { error: "That folder cannot be a project." });
+  }
+  addProject(folder.rel);
+  json(res, 200, { ok: true, rel: folder.rel });
+}
+
 // Start the folder's session with the chosen launch options. The flags come from
 // the declaration, never from the request: only the option ids are read.
 function startSessionRequest(res, rel, ids) {
@@ -413,6 +441,20 @@ function startLogin(res) {
     detached: true, stdio: "ignore",
   });
   child.unref();
+  redirect(res, "/");
+}
+
+// Run the declared logout command and wait, so the page that loads next already
+// shows "Not logged in". A logout that fails is left alone: the page shows the
+// real state from auth.status, which is the truth either way.
+function startLogout(res) {
+  const cmd = DECL && DECL.auth && DECL.auth.logout;
+  if (!Array.isArray(cmd) || !cmd.length) return errorPage(res, 400, "This app has no logout command.");
+  try {
+    spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8", timeout: 15000, stdio: "ignore" });
+  } catch {
+    // The command was not runnable; the next page shows the real state.
+  }
   redirect(res, "/");
 }
 
@@ -520,9 +562,11 @@ async function handle(req, res) {
       if (!sameOrigin(req)) return errorPage(res, 403, "This request did not come from this app's own page.");
       const form = await readForm(req);
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
+      if (p === "/projects") return addProjectRequest(res, form.get("folder") || "");
       if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
       if (p === "/login") return startLogin(res);
       if (p === "/login-code") return submitCode(res, form.get("code") || "");
+      if (p === "/logout") return startLogout(res);
     }
     return errorPage(res, 404, "Not found.");
   } catch (e) {

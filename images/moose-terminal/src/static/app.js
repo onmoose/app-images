@@ -54,6 +54,10 @@ function applyStatus(status) {
   const loginAction = document.getElementById("login-action");
   if (loginAction) loginAction.hidden = status.auth.loggedIn && status.auth.method === "claude.ai";
 
+  // The Disconnect button is the reverse: it shows only while connected.
+  const logoutAction = document.getElementById("logout-action");
+  if (logoutAction) logoutAction.hidden = !(status.auth.loggedIn && status.auth.method === "claude.ai");
+
   document.querySelectorAll(".toggle[data-requires-auth]").forEach((t) => {
     const want = t.dataset.requiresAuth;
     t.hidden = Boolean(want) && want !== status.auth.method;
@@ -91,56 +95,109 @@ if (document.querySelector("[data-auth], .toggle[data-requires-auth]")) {
   setInterval(poll, 3000);
 }
 
-// The "Add project" folder picker: a basic navigation over the projects tree.
+// The "Add project" folder navigator. The header is a breadcrumb path (each
+// part a link, with a "/" before and between). A folder row selects it: a radio
+// on the right, or a click anywhere but the name. The name alone goes inside.
+// The Select button adds the chosen folder to the saved project list.
 const addBtn = document.getElementById("add-project");
 const addDialog = document.getElementById("add-dialog");
 if (addBtn && addDialog) {
-  const crumb = document.getElementById("add-crumb");
+  const crumbs = document.getElementById("add-crumbs");
   const dirs = document.getElementById("add-dirs");
   const newForm = document.getElementById("add-new");
   const inField = document.getElementById("add-in");
   const nameField = document.getElementById("add-name");
+  const selectBtn = document.getElementById("add-select");
+  let selected = null;
 
-  function render(list, parent) {
+  function setSelected(rel) {
+    selected = rel || null;
+    selectBtn.disabled = !selected;
+  }
+
+  function render(list, selectRel) {
     dirs.replaceChildren();
-    if (parent) {
-      const li = document.createElement("li");
-      const a = document.createElement("a");
-      a.href = "#";
-      a.textContent = "..";
-      a.addEventListener("click", (e) => { e.preventDefault(); browse(parent); });
-      li.appendChild(a);
-      dirs.appendChild(li);
-    }
+    setSelected(selectRel || null);
     if (!list.length) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No folders.";
       dirs.appendChild(li);
+      return;
     }
     for (const d of list) {
       const li = document.createElement("li");
       const a = document.createElement("a");
       a.href = "#";
+      a.className = "dir-name";
       a.textContent = d.name;
       a.addEventListener("click", (e) => { e.preventDefault(); browse(d.rel); });
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "project";
+      radio.value = d.rel;
+      radio.className = "dir-radio";
+      radio.setAttribute("aria-label", `Select ${d.name}`);
+      if (d.rel === selectRel) radio.checked = true;
       li.appendChild(a);
+      li.appendChild(radio);
+      // A click on the row (not the name) selects; the name alone goes inside.
+      li.addEventListener("click", (e) => {
+        if (a.contains(e.target)) return;
+        radio.checked = true;
+        setSelected(d.rel);
+      });
+      radio.addEventListener("change", () => setSelected(d.rel));
       dirs.appendChild(li);
     }
   }
 
-  async function browse(rel) {
+  // The breadcrumb path: each folder in the path is a link, with "/" before and
+  // between them. The ".." row is gone; the breadcrumb is how to go back up.
+  function renderCrumbs(rel) {
+    crumbs.replaceChildren();
+    const parts = rel.split("/");
+    let up = [];
+    parts.forEach((part, i) => {
+      up.push(part);
+      const target = up.join("/");
+      const sep = document.createElement("span");
+      sep.className = "sep";
+      sep.textContent = "/";
+      crumbs.appendChild(sep);
+      const a = document.createElement("a");
+      a.href = "#";
+      a.textContent = part;
+      if (i === parts.length - 1) a.setAttribute("aria-current", "location");
+      a.addEventListener("click", (e) => { e.preventDefault(); browse(target); });
+      crumbs.appendChild(a);
+    });
+    // Keep the current (rightmost) folder in view on a long path.
+    crumbs.scrollLeft = crumbs.scrollWidth;
+  }
+
+  async function browse(rel, selectRel) {
     const r = await fetch("/browse?rel=" + encodeURIComponent(rel));
     if (!r.ok) return;
     const data = await r.json();
-    crumb.textContent = data.rel;
+    renderCrumbs(data.rel);
     inField.value = data.rel;
-    render(data.dirs, data.parent);
+    render(data.dirs, selectRel);
   }
 
   addBtn.addEventListener("click", () => {
     addDialog.showModal();
+    newForm.hidden = true;
     browse("projects");
+  });
+
+  document.getElementById("add-new-btn").addEventListener("click", () => {
+    newForm.hidden = !newForm.hidden;
+    if (!newForm.hidden) nameField.focus();
+  });
+
+  document.getElementById("add-new-close").addEventListener("click", () => {
+    newForm.hidden = true;
   });
 
   newForm.addEventListener("submit", async (e) => {
@@ -154,9 +211,23 @@ if (addBtn && addDialog) {
       body,
     });
     if (r.ok) {
+      const data = await r.json();
       nameField.value = "";
-      browse(inField.value);
+      newForm.hidden = true;
+      // Re-list the folder we just made and select it, so the user can add it at once.
+      browse(inField.value, data.rel);
     }
+  });
+
+  selectBtn.addEventListener("click", async () => {
+    if (!selected) return;
+    const body = new URLSearchParams({ folder: selected });
+    const r = await fetch("/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (r.ok) window.location = "/";
   });
 
   document.getElementById("add-close").addEventListener("click", () => addDialog.close());
