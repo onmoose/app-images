@@ -1,0 +1,38 @@
+# What Codex can do on the landing page. The moose-terminal base reads this at
+# start and turns it into the page's login card and launch options.
+#
+# auth.status: run to check login. It prints JSON; exit 0 means logged in. The
+#   base reads the authMethod field to say how (chatgpt, api_key, ...). Codex's
+#   own `codex login status` only prints text, so this runs codex-auth-status.py,
+#   which reads the auth_mode field of ~/.codex/auth.json and prints it as JSON.
+# auth.login: run in a pseudo-terminal to start the login. `codex login` starts a
+#   local callback server that the browser outside the container cannot reach, so
+#   the login is `codex login --device-auth`. That prints a URL and a one-time
+#   code the user enters in the browser, then Codex polls until the user is done.
+#   The base captures the URL and the code; nothing is pasted back.
+# auth.logout: run when the user clicks Disconnect, to remove the login and show
+#   the "Get login URL" button again.
+#
+# sessions: Codex stores each thread (it calls it a rollout) as a JSONL file
+#   under ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread-id>.jsonl. That
+#   nested layout does not fit the base's flat listing, so sessions.list names a
+#   command that walks it and prints [{id, name, started}] for the base (see
+#   codex-sessions.py). resume_flag is the subcommand that resumes one:
+#   `codex resume <thread-id>`.
+#
+# A launch option is a toggle on "New session". Its flag is appended to the
+# session command, and it is offered only when requires_auth matches the method
+# from auth.status. Codex's model and approval choices are changed inside the
+# TUI (/model and /permissions), not with a fixed flag, so the only toggle here
+# is live web search.
+auth:
+  status: ["python3", "/opt/moose-terminal/codex-auth-status.py"]
+  login:  ["codex", "login", "--device-auth"]
+  logout: ["codex", "logout"]
+sessions:
+  resume_flag: "resume"
+  list: ["python3", "/opt/moose-terminal/codex-sessions.py"]
+launch_options:
+  - id: web_search
+    label: "Search the live web"
+    flag: "--search"
