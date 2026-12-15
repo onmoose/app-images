@@ -1,0 +1,29 @@
+# What Pi can do on the landing page. The moose-terminal base reads this at
+# start and turns it into the page's session list and launch options.
+#
+# There is no auth section on purpose. Pi's login is per-provider (pi auth
+# login <provider>), not one account, and a user picks the provider inside the
+# TUI with /login. A single "sign in with your account" card cannot fit it, so
+# the page shows no login card for Pi.
+#
+# sessions: Pi stores each session as a JSONL file under
+#   ~/.pi/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl, grouped by
+#   the working directory (<path> is the path with slashes and colons replaced
+#   by dashes). That nested layout does not fit the base's flat listing, so
+#   sessions.list names a command that walks it and prints [{id, name, started}]
+#   (see pi-sessions.py). resume_flag is the flag that resumes one:
+#   `pi --session <session-id>`.
+#
+# A launch option is a toggle on "New session". Its flag is appended to the
+# session command, and it is offered only when requires_auth matches the method
+# from auth.status.
+sessions:
+  resume_flag: "--session"
+  list: ["python3", "/opt/moose-terminal/pi-sessions.py"]
+launch_options:
+  - id: approve
+    label: "Trust this project's config"
+    flag: "--approve"
+    # Pi gates project-local config (AGENTS.md, .pi/settings.json, extensions)
+    # behind trust. This toggle trusts the project for this session, so those
+    # files load without asking.

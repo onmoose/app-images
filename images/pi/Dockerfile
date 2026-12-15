@@ -8,7 +8,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:8@sha256:eb6fee1e82b80e9bdef7dcf116f2e1ae8b14fa23c96b3d09ff438dc21d118868
 
 # fd: Pi's find tool asks for it, and without it Pi downloads fd from GitHub
 # into ~/.pi/agent/bin the first time a session runs one. Baking it keeps first
@@ -40,6 +40,11 @@ RUN set -eux; \
 # The start step proves the baked CLI runs in the image (see start.d/pi.sh), so
 # the probe's log line means Pi itself is present.
 COPY --from=packaging start.d/pi.sh /opt/moose-terminal/start.d/pi.sh
+
+# The landing page reads app.yml at start: the sessions and launch options
+# above. The script walks Pi's session tree (the base runs it as `python3`).
+COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging pi-sessions.py /opt/moose-terminal/
 
 # PI_SKIP_VERSION_CHECK: Pi's startup version check (one call to pi.dev) is off.
 # The version moves only with a new image, so a "new version" notice would only
