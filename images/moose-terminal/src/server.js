@@ -179,6 +179,16 @@ function authLabel(auth) {
   return { text: `Logged in with ${auth.method}`, dot: "dot-success" };
 }
 
+// "Connected" means logged in with the account method, not an API key. The
+// account login is the full setup, so the Disconnect button shows then and the
+// "Get login URL" button hides. An API key login keeps the login button, since
+// the user can still switch to the account. Every CLI reports its API key
+// method as "api_key"; its account method has its own name (claude.ai,
+// chatgpt, ...). The same rule lives in static/app.js.
+function connected(auth) {
+  return auth.loggedIn && auth.method !== "api_key";
+}
+
 // --- the CLI's conversations ----------------------------------------------
 
 // The CLI keeps its conversations as transcripts under HOME. The declaration
@@ -235,6 +245,36 @@ function readSessionInfo(file) {
 
 // A project's conversations, newest first, as { id, name, started }.
 function listConversations(folder) {
+  // An app whose transcripts are not a flat folder of <id>.jsonl declares a
+  // sessions.list command instead. The base runs it and reads JSON
+  // [{id, name, started}] from stdout; it gets the project's absolute path as
+  // MOOSE_PROJECT_DIR. Codex needs this: its threads are nested rollout files,
+  // and each records the folder it ran in. `id` must still be what the app's
+  // resume flag takes.
+  const listCmd = DECL && DECL.sessions && DECL.sessions.list;
+  if (Array.isArray(listCmd) && listCmd.length) {
+    let r;
+    try {
+      r = spawnSync(listCmd[0], listCmd.slice(1), {
+        encoding: "utf8", timeout: 15000,
+        env: { ...process.env, MOOSE_PROJECT_DIR: folder.dir, MOOSE_PROJECT_REL: folder.rel },
+      });
+    } catch {
+      return [];
+    }
+    if (r.status !== 0) return [];
+    try {
+      const out = JSON.parse(r.stdout);
+      if (!Array.isArray(out)) return [];
+      return out
+        .map((c) => ({ id: String(c && c.id || ""), name: String(c && c.name || "Session").slice(0, 80), started: Number(c && c.started) || 0 }))
+        .filter((c) => c.id)
+        .sort((a, b) => b.started - a.started);
+    } catch {
+      return [];
+    }
+  }
+
   const dir = conversationDir(folder);
   if (!dir) return [];
   let files;
@@ -278,14 +318,14 @@ ${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
 
 function authCard(auth) {
   const a = authLabel(auth);
-  const connected = auth.loggedIn && auth.method === "claude.ai";
+  const conn = connected(auth);
   // A logout command is declared only when the app can break its login.
   const canLogout = DECL && DECL.auth && Array.isArray(DECL.auth.logout) && DECL.auth.logout.length;
   return `<section class="card" data-auth>
 <h3>Login</h3>
 <span class="badge auth-badge"><span class="dot ${a.dot}"></span><span class="auth-text">${esc(a.text)}</span></span>
-<div class="auth-actions" id="login-action" ${connected ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
-${canLogout ? `<div class="auth-actions" id="logout-action" ${connected ? "" : "hidden"}><form method="post" action="/logout"><button class="btn btn-secondary">Disconnect</button></form></div>` : ""}
+<div class="auth-actions" id="login-action" ${conn ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
+${canLogout ? `<div class="auth-actions" id="logout-action" ${conn ? "" : "hidden"}><form method="post" action="/logout"><button class="btn btn-secondary">Disconnect</button></form></div>` : ""}
 <div class="login-code" id="login-code" hidden>
 <a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
 <button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
