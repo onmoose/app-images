@@ -5,6 +5,8 @@
 #   base reads the authMethod field to say how (claude.ai, api_key, none, ...).
 # auth.login: run in a pseudo-terminal to start the login; it prints a URL and a
 #   code the page shows, then waits for the user to finish in the browser.
+# auth.logout: run when the user clicks Disconnect, to remove the login and show
+#   the "Get login URL" button again.
 #
 # sessions: where the CLI keeps its conversation transcripts (under HOME), and
 #   the flag that resumes one. {folder} is the project's absolute path with
@@ -16,6 +18,7 @@
 auth:
   status: ["claude", "auth", "status"]
   login:  ["claude", "auth", "login"]
+  logout: ["claude", "auth", "logout"]
 sessions:
   dir: ".claude/projects/{folder}"
   resume_flag: "--resume"
