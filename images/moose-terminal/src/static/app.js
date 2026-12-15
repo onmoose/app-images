@@ -50,13 +50,17 @@ function applyStatus(status) {
   const verifyingEl = document.getElementById("login-verifying");
   if (verifyingEl) verifyingEl.hidden = !verifying;
 
-  // A claude.ai login is the full setup, so the login button is not needed then.
+  // Same rule as the server's connected(): logged in with the account method,
+  // not an API key. The account login is the full setup, so the login button
+  // hides then and the Disconnect button shows. Every CLI names its API key
+  // method "api_key"; its account method has its own name.
+  const conn = status.auth.loggedIn && status.auth.method !== "api_key";
   const loginAction = document.getElementById("login-action");
-  if (loginAction) loginAction.hidden = status.auth.loggedIn && status.auth.method === "claude.ai";
+  if (loginAction) loginAction.hidden = conn;
 
   // The Disconnect button is the reverse: it shows only while connected.
   const logoutAction = document.getElementById("logout-action");
-  if (logoutAction) logoutAction.hidden = !(status.auth.loggedIn && status.auth.method === "claude.ai");
+  if (logoutAction) logoutAction.hidden = !conn;
 
   document.querySelectorAll(".toggle[data-requires-auth]").forEach((t) => {
     const want = t.dataset.requiresAuth;
