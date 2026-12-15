@@ -8,7 +8,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:8@sha256:eb6fee1e82b80e9bdef7dcf116f2e1ae8b14fa23c96b3d09ff438dc21d118868
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -27,6 +27,12 @@ RUN mkdir -p /opt/grok \
 # The start step proves the baked binary runs in the image (see
 # start.d/grok.sh), so the probe's log line means the CLI itself is present.
 COPY --from=packaging start.d/grok.sh /opt/moose-terminal/start.d/grok.sh
+
+# The landing page reads app.yml at start: the auth, sessions and launch options
+# above. The two scripts are small helpers of ours that wrap Grok's own files
+# and commands (the base runs them as `python3`).
+COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging grok-auth-status.py grok-sessions.py /opt/moose-terminal/
 
 # GROK_DISABLE_AUTOUPDATER: Grok's own updates are off. The version moves only
 # with a new image, so the catalog pins it. GROK_HOME is not set here: at run
