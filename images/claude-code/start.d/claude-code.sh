@@ -6,6 +6,9 @@
 # Anthropic with Anthropic's own native installer.
 set -euo pipefail
 
+# Skip the welcome screens (see claude-setup.py).
+python3 /opt/moose-terminal/claude-setup.py >/dev/null || echo "warning: could not answer Claude Code's welcome screens" >&2
+
 want="$CLAUDE_CODE_VERSION"
 # Ask the binary itself, so the pin also holds after a user updates it by hand.
 installed() { "$HOME/.local/bin/claude" --version 2>/dev/null | awk '{print $1}' || true; }

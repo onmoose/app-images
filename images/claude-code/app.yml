@@ -22,10 +22,18 @@ auth:
 sessions:
   dir: ".claude/projects/{folder}"
   resume_flag: "--resume"
+  # A fresh session gets an id we choose, so the page can match it to its
+  # transcript while it runs.
+  new_id_flag: "--session-id"
 launch_options:
   - id: remote_control
     label: "Steer from your other devices"
     flag: "--remote-control"
+    # The page labels a running session that has this as "Remote".
+    remote: true
+    # Run before the session starts. A remote session has no terminal open, so
+    # the first-run questions are answered first (see claude-setup.py).
+    prepare: ["python3", "/opt/moose-terminal/claude-setup.py", "trust"]
     # Remote Control needs a claude.ai subscription login. It is refused with an
     # API key, so the toggle is hidden unless the method is claude.ai.
     requires_auth: claude.ai
