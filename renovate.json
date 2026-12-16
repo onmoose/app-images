@@ -175,6 +175,15 @@
       "datasourceTemplate": "github-releases"
     },
     {
+      "description": "The BuildKit image that setup-buildx-action runs, in `driver-opts: image=<name>:<tag>@<digest>` of the workflow. We pull it from Google's mirror of Docker Hub, because Docker Hub limits anonymous pulls on shared runners. The github-actions manager does not read driver-opts, so this regex does.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/build\\.yml$/"],
+      "matchStrings": [
+        "image=(?<depName>mirror\\.gcr\\.io/moby/buildkit):(?<currentValue>\\S+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "A tool our own Dockerfile downloads at a pinned version: a `# renovate: datasource=<name> depName=<name>` comment on the line right above its `ARG <NAME>_VERSION=<version>` line.",
       "customType": "regex",
       "managerFilePatterns": ["/^images/[^/]+/Dockerfile$/"],

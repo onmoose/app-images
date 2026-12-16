@@ -362,10 +362,13 @@ function sessionRow(s) {
 }
 
 // A project panel: the folder path (not a link), an "Open terminal" link, the
-// list of its sessions, and a "New session" reveal with the launch options.
+// list of its sessions, and "New session". With launch options, that is a reveal
+// holding the toggles and Start. An app with none declared (whatever the login)
+// has nothing to reveal, so "New session" is one button that starts at once.
 function panel(rel, sessions, method) {
   const rows = sessions.map(sessionRow).join("");
-  const opts = launchOptions(method).map((o) =>
+  const options = launchOptions(method);
+  const opts = options.map((o) =>
     `<label class="toggle" ${o.remote ? "data-remote" : ""} data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
 <input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
 <span class="toggle-label">${esc(o.label)}</span></label>`).join("");
@@ -373,10 +376,12 @@ function panel(rel, sessions, method) {
 <span class="proj-name">${esc(rel)}</span>
 <a class="open" href="${esc(folderUrl(rel))}" target="_blank" rel="noopener">Open terminal</a></div>
 ${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
-<details class="new-session"><summary>New session</summary>
+${options.length ? `<details class="new-session"><summary>New session</summary>
 <form method="post" action="/start" class="session" target="_blank">
 <input type="hidden" name="folder" value="${esc(rel)}">${opts}
-<button class="btn btn-primary btn-sm" type="submit">Start</button></form></details>
+<button class="btn btn-primary btn-sm" type="submit">Start</button></form></details>` : `<form method="post" action="/start" class="session session-plain" target="_blank">
+<input type="hidden" name="folder" value="${esc(rel)}">
+<button class="btn btn-secondary btn-sm" type="submit">New session</button></form>`}
 <p class="hint start-status" role="status" hidden></p>
 <div class="login-code pair" hidden><span class="code"></span>
 <button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
