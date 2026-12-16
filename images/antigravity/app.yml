@@ -1,0 +1,52 @@
+# What Antigravity can do on the landing page. The moose-terminal base reads
+# this at start and turns it into the page's login card and launch options.
+#
+# auth.status: run to check login. It prints JSON; exit 0 means logged in. The
+#   base reads the authMethod field to say how. `agy login --status` only prints
+#   text, so this runs antigravity-auth-status.py, which turns its exit code into
+#   JSON.
+# auth.login: run in a pseudo-terminal to start the login. A plain `agy login`
+#   tries to open a browser on the box. With --no-browser it prints the sign-in
+#   URL on one line, then waits for the user to paste the authorization code the
+#   Google page shows. The base shows the URL and a field for that code. After
+#   the code, agy asks which plan to use and has no flag for it. So this runs
+#   antigravity-login.py, which runs `agy login --no-browser`, answers that
+#   question when there is only one plan, and otherwise fails with a clear line.
+# auth.logout: run when the user clicks Disconnect, to remove the login and show
+#   the "Get login URL" button again.
+#
+# sessions: only the flag that resumes a conversation is set here, because the
+#   page cannot list Antigravity's saved conversations yet. They are SQLite
+#   files that the CLI keeps under ~/.gemini/antigravity-cli, not a folder of
+#   transcripts the base can read, and the CLI has no flag that picks the id of
+#   a new conversation. A listing needs a helper that reads them, and that is
+#   not written until it can be checked against a signed-in session. So no
+#   sessions.list, sessions.dir or new_id_flag is declared, and a running
+#   session is not matched to a saved one. `agy --conversation <id>` resumes
+#   one; `--resume` and `-r` are aliases for it.
+#
+# A launch option is a toggle on "New session". Its flag is appended to the
+# session command, and it is offered only when requires_auth matches the method
+# from auth.status. The only toggle is remote control. Model, effort, mode and
+# permissions are set inside the CLI or its settings.
+auth:
+  status: ["python3", "/opt/moose-terminal/antigravity-auth-status.py"]
+  login:  ["python3", "/opt/moose-terminal/antigravity-login.py"]
+  logout: ["agy", "logout"]
+sessions:
+  resume_flag: "--conversation"
+launch_options:
+  - id: remote_control
+    label: "Steer from your other devices"
+    # `agy --remote-control` connects the session to Antigravity's Remote
+    # Control as it starts. The user opens it in a browser at antigravity.google.
+    # The account must turn Remote Control on once, in the Antigravity desktop
+    # app (Settings, Application) or through a Workspace admin. Until then agy
+    # says remote control is not enabled for the account. The CLI cannot turn
+    # it on.
+    flag: "--remote-control"
+    # The page labels a running session that has this as "Remote".
+    remote: true
+    # Remote Control is tied to the Google account, so the toggle is hidden
+    # when nobody is logged in.
+    requires_auth: google
