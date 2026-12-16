@@ -72,9 +72,11 @@ def read_messages(f):
             obj = json.loads(line)
         except ValueError:
             continue
-        if obj.get("type") != "message":
+        if not isinstance(obj, dict) or obj.get("type") != "message":
             continue
-        msg = obj.get("message") or {}
+        msg = obj.get("message")
+        if not isinstance(msg, dict):
+            continue
         role = msg.get("role")
         if role == "system":
             continue
@@ -97,13 +99,16 @@ if os.path.isdir(root):
                 continue
             path = os.path.join(gdir, name)
             try:
-                with open(path, encoding="utf-8") as f:
+                # errors="replace": one file with bad bytes must not stop the
+                # whole list. The base shows no saved session at all when this
+                # script fails.
+                with open(path, encoding="utf-8", errors="replace") as f:
                     header = f.readline()
                     try:
                         first = json.loads(header)
                     except ValueError:
                         continue
-                    if first.get("type") != "session":
+                    if not isinstance(first, dict) or first.get("type") != "session":
                         continue
                     has_message, title = read_messages(f)
             except OSError:
