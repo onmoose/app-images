@@ -23,6 +23,36 @@ images/<image>/
 
 Every build runs a **probe** before anything is published. The probe runs the image the way moose runs every app: `--cap-drop ALL` and `no-new-privileges`, once as root and once as uid 10001, and waits for the app to answer. It also fails an image whose start binary carries file capabilities, since the kernel refuses to run those under `cap_drop: ALL`. An image that fails the probe is never pushed.
 
+### Checks for terminal apps
+
+A terminal app also gets checks in the probe. Renovate moves the app's CLI to its newest release every week and merges on a green build, so these checks are what catch a release that broke our packaging. They run with `docker exec` after the page answers, as both identities (root and uid 10001). `as:` only decides whether a failure counts: a failure as an identity that `as:` leaves out is printed as `info`, as for the rest of the probe. The code is `tools/terminal_checks.py`, and the part that runs inside the container is `tools/terminal_container.py`. Nothing is added to an image.
+
+Each check runs only where it applies. That is read from the image itself (does it start through `/opt/moose-terminal/start.sh`, does `/opt/moose-terminal/app.yml` exist, does the port serve the project page), so `upstream.yml` has no new keys. A check that does not apply prints `skip` with the reason. An image that does not start through `start.sh` (`opencode`) gets none of them, and the probe prints a `skip` line. A terminal app with no `probe.port` fails the probe, because start.sh always runs the page server, and without a port every check would be skipped and the build would look green.
+
+**Older bases.** `sessions` and `start` read the project cards of the page, which exist from moose-terminal 9, and they are tested from moose-terminal 12 (the first with a one-click New session). The probe reads the number from the `FROM ghcr.io/onmoose/moose-terminal:<N>@...` line of the image's Dockerfile (for the `moose-terminal` folder, its own `revision:`). Only when N is below 12 do `sessions` and `start` print `skip` with N in the line, and the whole set skips if the page is not the one the checks read. For N of 12 or more, a page that is missing, a project that cannot be added (for example `/moose/projects` is not writable) or a card that is not there is a `FAIL`, never a skip. The cutoff is `MIN_BASE` in `tools/terminal_checks.py`. If a check cannot run (a crash or a timeout inside the check itself), that check prints a `FAIL` line and the other identity still runs.
+
+| Check | What it catches |
+| --- | --- |
+| `commands` | A command in `app.yml` (`auth.*`, `sessions.list`, `launch_options[].prepare`) is not on PATH, or a file under `/opt/moose-terminal` that it names is missing. A `sh -c "..."` string is read command by command. |
+| `flags` | `resume_flag`, `new_id_flag` or a launch option's `flag` is not in the CLI's own `--help` (a word like codex's `resume` must be a subcommand whose `--help` works and prints something other than the root `--help`, since a CLI can answer an unknown word with its root help). The CLI is the first word of `MOOSE_TERMINAL_COMMAND`, or what a wrapper script `exec`s (`codex-session` runs `codex`). A flag that starts with `--moose-` is ours, read by a wrapper, so it is skipped and the line says so. |
+| `status` | `auth.status` does not finish in the 10 seconds the page allows, or exits 0 (logged in) while the probe holds no login, exits 126 or 127 (command not found), or prints a Python traceback. The page treats a timeout or a crash as signed out, so only this check can see them. The page is not asked as well, because `GET /` would run the command a second time. |
+| `sessions` | An app with `sessions.dir` or `sessions.list` must list its saved sessions. The check copies fixture files into the data dir (owned by the identity), adds two projects through the page's own endpoints, and reads the project cards on `GET /`. Each name in `expected.json` under `show` must appear once. Each name under `hide` must not appear. |
+| `start` | `POST /start` with no options opens a tmux session, and after 10 seconds the CLI is still running in it (not only the bash that `session.sh` falls back to). Signed out, the CLI waits at its login screen, which counts. For a plain shell the session only has to exist. |
+
+For this the probe adds a `/moose/projects` tmpfs, owned by the identity, to a terminal app's container. moose binds that folder on a box.
+
+**Fixtures.** An app that declares `sessions.dir` or `sessions.list` needs `tests/terminal/<image>/`:
+
+```
+tests/terminal/<image>/
+  home/            # copied into the app's HOME; the same layout and field names the CLI writes
+  expected.json    # {"projects": {"fixture-alpha": {"show": [...], "hide": [...]}, "fixture-other": {...}}}
+```
+
+The two projects are always `fixture-alpha` and `fixture-other`, so a path in a fixture is `/moose/projects/fixture-alpha`. Put a session of the other project in `fixture-other`: it must not show in `fixture-alpha`. Add the edge cases the app's list helper handles (for Grok, a session with no title; for Claude Code, a first message stored as a list of blocks). Every id is a made-up UUID and every text is fake, because this repo is public. A change under `tests/terminal/<image>/` rebuilds and probes that image, and does not need a `revision:` bump, because the image does not change.
+
+These checks do not cover anything after a real login. That needs a secret, and this repo never gives one to a build.
+
 Published images carry an SBOM (a list of what is inside), build provenance, and a cosign signature made with this workflow's own GitHub identity. To check one:
 
 ```bash

@@ -1,0 +1,24 @@
+{
+  "projects": {
+    "fixture-alpha": {
+      "show": [
+        "Fixture plain text question",
+        "Fixture block message",
+        "Fixture after command wrapper"
+      ],
+      "hide": [
+        "Fixture other project question",
+        "Fixture meta line the app added itself",
+        "Fixture summary line"
+      ]
+    },
+    "fixture-other": {
+      "show": [
+        "Fixture other project question"
+      ],
+      "hide": [
+        "Fixture plain text question"
+      ]
+    }
+  }
+}

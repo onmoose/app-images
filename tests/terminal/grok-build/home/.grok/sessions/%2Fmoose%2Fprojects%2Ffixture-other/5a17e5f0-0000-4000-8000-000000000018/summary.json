@@ -1,0 +1,13 @@
+{
+  "info": {
+    "id": "5a17e5f0-0000-4000-8000-000000000018",
+    "cwd": "/moose/projects/fixture-other"
+  },
+  "agent_id": "main",
+  "generated_title": "Fixture grok other project",
+  "session_summary": "Fixture grok other project",
+  "created_at": "2026-03-04T09:00:00.123456789Z",
+  "updated_at": "2026-03-04T09:05:00.123456789Z",
+  "num_messages": 2,
+  "num_chat_messages": 4
+}
