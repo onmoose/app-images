@@ -7,7 +7,8 @@ the working directory with slashes and colons replaced by dashes. The first line
 is a session header with the id, cwd and timestamp. This walks that tree, keeps
 the sessions whose header names the project folder (MOOSE_PROJECT_DIR) as their
 cwd, and prints [{id, name, started}]. `id` is the UUID that `pi --session <id>`
-resumes.
+resumes. `name` is the first user message, whose content Pi stores as a list
+of text blocks. A session with no message is skipped.
 """
 import datetime
 import json
@@ -44,22 +45,47 @@ def to_epoch(ts):
     return 0
 
 
-def first_user_message(lines):
-    """The first user message in the transcript, as the conversation's name."""
-    for line in lines:
-        if not line:
+def text_of(content):
+    """The text of a message. Pi 1.10 stores a user message as a list of
+    blocks ([{"type": "text", "text": ...}]); older files hold a plain string."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return " ".join(parts)
+    return ""
+
+
+def read_messages(f):
+    """Read the lines after the header until the first user message with text.
+    Returns (has_message, name). Pi writes a system entry first, and its line can
+    be very large (tools, skills, AGENTS.md), so the file is read line by line
+    and not as a fixed-size head."""
+    has_message = False
+    for line in f:
+        if not line.strip():
             continue
         try:
             obj = json.loads(line)
         except ValueError:
             continue
-        if obj.get("type") == "message":
-            msg = obj.get("message") or {}
-            if msg.get("role") == "user":
-                content = msg.get("content")
-                if isinstance(content, str) and content.strip():
-                    return " ".join(content.split())[:80]
-    return ""
+        if not isinstance(obj, dict) or obj.get("type") != "message":
+            continue
+        msg = obj.get("message")
+        if not isinstance(msg, dict):
+            continue
+        role = msg.get("role")
+        if role == "system":
+            continue
+        has_message = True
+        if role == "user":
+            text = " ".join(text_of(msg.get("content")).split())
+            if text:
+                return True, text[:80]
+    return has_message, ""
 
 
 sessions = []
@@ -72,21 +98,27 @@ if os.path.isdir(root):
             if not name.endswith(".jsonl"):
                 continue
             path = os.path.join(gdir, name)
-            # The header is the first line; the first user message is near the
-            # top, so the head of the file is enough.
             try:
-                with open(path, encoding="utf-8") as f:
-                    head = f.read(65536)
+                # errors="replace": one file with bad bytes must not stop the
+                # whole list. The base shows no saved session at all when this
+                # script fails.
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    header = f.readline()
+                    try:
+                        first = json.loads(header)
+                    except ValueError:
+                        continue
+                    if not isinstance(first, dict) or first.get("type") != "session":
+                        continue
+                    has_message, title = read_messages(f)
             except OSError:
                 continue
-            lines = [l for l in head.splitlines() if l.strip()]
-            if not lines:
-                continue
-            try:
-                first = json.loads(lines[0])
-            except ValueError:
-                continue
-            if first.get("type") != "session":
+            # A file with no message is hidden, as Grok's untitled sessions are.
+            # (A session opened and left writes no file at all in 1.10.0, so
+            # this only guards a file that holds a header and nothing else.) A
+            # session that is running still shows, because the base lists it
+            # from tmux.
+            if not has_message:
                 continue
             cwd = first.get("cwd") or ""
             if want and realpath(str(cwd)) != want:
@@ -102,7 +134,7 @@ if os.path.isdir(root):
                     started = 0
             sessions.append({
                 "id": session_id,
-                "name": first_user_message(lines[1:]) or "Session",
+                "name": title or "Session",
                 "started": started,
             })
 

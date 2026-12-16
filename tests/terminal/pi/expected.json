@@ -6,7 +6,8 @@
         "Fixture pi second question"
       ],
       "hide": [
-        "Fixture pi other project"
+        "Fixture pi other project",
+        "Session"
       ]
     },
     "fixture-other": {
