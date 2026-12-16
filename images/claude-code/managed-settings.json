@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "python3 /opt/moose-terminal/claude-session-hook.py" }] }
+    ]
+  }
+}
