@@ -65,6 +65,12 @@ jobs:
           python-version: "3.15"
       - run: pip install pyyaml
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The default BuildKit image comes from Docker Hub, and its tag floats. Shared GitHub runners hit
+          # Docker Hub's anonymous pull limit (429 Too Many Requests). mirror.gcr.io is Google's pull-through
+          # copy of Docker Hub's official and popular images, so it has no such limit. The tag and digest are
+          # pinned, and Renovate moves them (see the customManagers entry in renovate.json).
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - run: python3 tools/build.py "${{ matrix.image }}" --check-tag --if-exists "${{ matrix.if_exists }}" --cache gha
 
@@ -88,6 +94,12 @@ jobs:
           python-version: "3.15"
       - run: pip install pyyaml
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The default BuildKit image comes from Docker Hub, and its tag floats. Shared GitHub runners hit
+          # Docker Hub's anonymous pull limit (429 Too Many Requests). mirror.gcr.io is Google's pull-through
+          # copy of Docker Hub's official and popular images, so it has no such limit. The tag and digest are
+          # pinned, and Renovate moves them (see the customManagers entry in renovate.json).
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Upstream code runs in BuildKit's RUN steps, which cannot read this login.
