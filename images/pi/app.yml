@@ -14,16 +14,18 @@
 #   (see pi-sessions.py). resume_flag is the flag that resumes one:
 #   `pi --session <session-id>`.
 #
-# A launch option is a toggle on "New session". Its flag is appended to the
-# session command, and it is offered only when requires_auth matches the method
-# from auth.status.
+# new_id_flag: Pi has `--session-id <id>`: it opens the session with that id in
+#   the working folder, or creates it. The base picks a UUID and starts
+#   `pi --session-id <uuid>`, so the page knows which saved session a running one
+#   is and lists it once. (Pi's help says it takes letters, numbers, `.`, `_` and
+#   `-`, so a UUID is fine.)
+#
+# Pi has no launch options. The only toggle a coding agent gets is remote
+# control, and Pi has no remote control, phone app or web steering that a flag
+# starts (its CLI docs and `pi --help` list none). Its --approve flag (trust the
+# project's config) is not a toggle we offer: Pi asks about trust itself in the
+# TUI. So "New session" is one plain button.
 sessions:
   resume_flag: "--session"
+  new_id_flag: "--session-id"
   list: ["python3", "/opt/moose-terminal/pi-sessions.py"]
-launch_options:
-  - id: approve
-    label: "Trust this project's config"
-    flag: "--approve"
-    # Pi gates project-local config (AGENTS.md, .pi/settings.json, extensions)
-    # behind trust. This toggle trusts the project for this session, so those
-    # files load without asking.

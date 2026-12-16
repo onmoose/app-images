@@ -8,7 +8,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:8@sha256:eb6fee1e82b80e9bdef7dcf116f2e1ae8b14fa23c96b3d09ff438dc21d118868
+FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
 
 # fd: Pi's find tool asks for it, and without it Pi downloads fd from GitHub
 # into ~/.pi/agent/bin the first time a session runs one. Baking it keeps first
@@ -41,8 +41,8 @@ RUN set -eux; \
 # the probe's log line means Pi itself is present.
 COPY --from=packaging start.d/pi.sh /opt/moose-terminal/start.d/pi.sh
 
-# The landing page reads app.yml at start: the sessions and launch options
-# above. The script walks Pi's session tree (the base runs it as `python3`).
+# The landing page reads app.yml at start: how to list and resume sessions. The
+# script walks Pi's session tree (the base runs it as `python3`).
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
 COPY --from=packaging pi-sessions.py /opt/moose-terminal/
 
