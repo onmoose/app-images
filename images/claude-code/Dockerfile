@@ -10,13 +10,14 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:6@sha256:d128d4e4c3fd021f266dcf614e8d20838e8c07c467453c636515d42aaf90c0bd
+FROM ghcr.io/onmoose/moose-terminal:10@sha256:3e61ffa857a36118ef18c5c7784c00e2ae7b2190e53187fcd6f144155855f313
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
 COPY --from=packaging start.d/claude-code.sh /opt/moose-terminal/start.d/claude-code.sh
 # The landing page reads this at start: the auth and launch options above.
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging claude-setup.py /opt/moose-terminal/
 
 # DISABLE_UPDATES: Claude Code's own updates (the background one and `claude
 # update`) are off. The version moves only with a new image, so the catalog
