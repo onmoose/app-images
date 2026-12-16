@@ -10,8 +10,9 @@
 #
 # The seed runs only when the file is absent, so a user's later edits (a model,
 # an approval policy, an MCP server) survive a restart. The sandbox is not here:
-# it is the --sandbox flag baked into MOOSE_TERMINAL_COMMAND, which a config edit
-# cannot reach.
+# every session gets the --sandbox flag from codex-session.sh, which a config edit
+# cannot reach. The background service takes no flag, so codex-home.py adds the
+# setting for it.
 set -euo pipefail
 
 cfg="$HOME/.codex/config.toml"
@@ -22,6 +23,8 @@ check_for_update_on_startup = false
 cli_auth_credentials_store = "file"
 EOF
 fi
+
+python3 /opt/moose-terminal/codex-home.py
 
 # Confirm the baked binary runs in this image. The probe waits for the line this
 # prints, so a pass means the CLI itself starts, not just the project page.
