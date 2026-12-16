@@ -17,22 +17,21 @@
 #   That nested layout does not fit the base's flat listing, so sessions.list
 #   names a command that walks it and prints [{id, name, started}] for the base
 #   (see grok-sessions.py). resume_flag is the flag that resumes one:
-#   `grok --resume <session-id>`.
+#   `grok --resume <session-id>`. new_id_flag is how a fresh session gets an id:
+#   the base picks a UUID and starts `grok --session-id <uuid>`. Grok accepts
+#   only a UUID there ("Error: Invalid session ID. Must be a valid UUID."). That
+#   is how the page knows which saved session a running one is, so it is listed
+#   once.
 #
-# A launch option is a toggle on "New session". Its flag is appended to the
-# session command, and it is offered only when requires_auth matches the method
-# from auth.status.
+# Grok has no launch options. The only toggle a coding agent gets is remote
+# control, and Grok cannot start it at launch: its /remote slash command is
+# hidden, and no flag or config key turns it on. So "New session" is one plain
+# button.
 auth:
   status: ["python3", "/opt/moose-terminal/grok-auth-status.py"]
   login:  ["grok", "login", "--device-auth"]
   logout: ["grok", "logout"]
 sessions:
   resume_flag: "--resume"
+  new_id_flag: "--session-id"
   list: ["python3", "/opt/moose-terminal/grok-sessions.py"]
-launch_options:
-  - id: always_approve
-    label: "Run commands without asking"
-    flag: "--always-approve"
-    # Grok asks before running commands by default. This turns that off, so the
-    # agent runs everything without asking. It is a power-user choice: use it
-    # only in a project you trust.
