@@ -9,7 +9,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:8@sha256:eb6fee1e82b80e9bdef7dcf116f2e1ae8b14fa23c96b3d09ff438dc21d118868
+FROM ghcr.io/onmoose/moose-terminal:11@sha256:7ebcb545023b19bc313b73135d0e939f56608371daacffff0bcbf5913879adc8
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -30,22 +30,25 @@ RUN set -eux; cd /tmp; \
 # The start step seeds Codex's config on first start: it turns the startup update
 # check off and pins credential storage to a file (see start.d/codex.sh).
 COPY --from=packaging start.d/codex.sh /opt/moose-terminal/start.d/codex.sh
+COPY --from=packaging start.d/codex-home.py /opt/moose-terminal/
 
 # The landing page reads app.yml at start: the auth, sessions and launch options
 # above. The two scripts are small helpers of ours that wrap Codex's own files
 # and commands (the base runs them as `python3`).
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
-COPY --from=packaging codex-auth-status.py codex-sessions.py /opt/moose-terminal/
+COPY --from=packaging codex-auth-status.py codex-remote.py codex-sessions.py /opt/moose-terminal/
+COPY --from=packaging --chmod=0755 codex-session.sh /opt/codex/bin/codex-session
 
 # The sandbox must be off. Codex's Linux sandbox (bwrap plus seccomp) cannot
 # create its namespace inside the container, so upstream says to run with
 # --sandbox danger-full-access and let the container be the boundary. The flag is
-# baked in, not seeded into the config, so a user editing ~/.codex/config.toml
+# baked into codex-session.sh, not seeded into the config, so a user editing ~/.codex/config.toml
 # cannot turn the sandbox back on. Approval stays at Codex's default, on-request:
 # the model decides when to ask, so with the sandbox off it can run commands
 # without asking first. MOOSE_TERMINAL_COMMAND: what
 # a new session in a folder starts. /opt/codex/bin is on PATH, so `codex`
 # resolves to the baked binary.
+# codex-session adds --sandbox and the other flags (see codex-session.sh).
 ENV PATH=/opt/codex/bin:$PATH \
-    MOOSE_TERMINAL_COMMAND="codex --sandbox danger-full-access" \
+    MOOSE_TERMINAL_COMMAND=codex-session \
     MOOSE_TERMINAL_NAME="Codex"

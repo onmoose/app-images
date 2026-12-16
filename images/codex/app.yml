@@ -23,16 +23,25 @@
 # A launch option is a toggle on "New session". Its flag is appended to the
 # session command, and it is offered only when requires_auth matches the method
 # from auth.status. Codex's model and approval choices are changed inside the
-# TUI (/model and /permissions), not with a fixed flag, so the only toggle here
-# is live web search.
+# TUI (/model and /permissions), so the only toggle here is remote control.
+# --moose-remote is not a Codex flag: codex-session.sh reads it. Remote control
+# needs a ChatGPT login.
 auth:
   status: ["python3", "/opt/moose-terminal/codex-auth-status.py"]
   login:  ["codex", "login", "--device-auth"]
-  logout: ["codex", "logout"]
+  # The background service keeps the login it started with, so it stops first.
+  logout: ["sh", "-c", "codex remote-control stop; codex logout"]
 sessions:
   resume_flag: "resume"
+  # The background service holds the files of its sessions, so those are matched
+  # by start time: Codex stamps a thread as it starts (see codex-session.sh).
+  match_start: true
   list: ["python3", "/opt/moose-terminal/codex-sessions.py"]
 launch_options:
-  - id: web_search
-    label: "Search the live web"
-    flag: "--search"
+  - id: remote_control
+    label: "Steer from your other devices"
+    flag: "--moose-remote"
+    requires_auth: chatgpt
+    remote: true
+    # Run before the session starts. It prints the pairing code the page shows.
+    prepare: ["python3", "/opt/moose-terminal/codex-remote.py"]
