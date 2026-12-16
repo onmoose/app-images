@@ -16,7 +16,7 @@ FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdf
 ARG VERSION
 
 # --chmod: the start step is run as `bash <path>`, so it works either way. pin.py
-# is run as `python3 <path>`. All three are 0755 to keep them the same.
+# is run as `python3 <path>`. Both are 0755 to keep them the same.
 COPY --from=packaging --chmod=0755 start.d/antigravity.sh /opt/moose-terminal/start.d/antigravity.sh
 COPY --from=packaging --chmod=0755 pin.py /opt/moose-terminal/pin.py
 
