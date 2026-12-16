@@ -32,6 +32,8 @@ import urllib.request
 
 import yaml
 
+import terminal_checks
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY = "ghcr.io/onmoose"
 SOURCE_REPO = "https://github.com/onmoose/app-images"
@@ -251,7 +253,7 @@ def stop_services(names, network):
     subprocess.run(["docker", "network", "rm", network], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def probe_one(ref, probe, identity, network=None):
+def probe_one(ref, probe, identity, network=None, image=None, terminal=False):
     uid = "0" if identity == "root" else NONROOT.split(":")[0]
     user = "0:0" if identity == "root" else NONROOT
     name = f"probe-{os.getpid()}-{identity}"
@@ -268,6 +270,10 @@ def probe_one(ref, probe, identity, network=None):
     # (a terminal app installs its CLI into the home and runs it from there).
     for path in probe.get("data") or []:
         cmd += ["--tmpfs", f"{path}:uid={uid},gid={uid},mode=0755,exec"]
+    if terminal:
+        # moose binds /moose/projects for a terminal app and chowns it to the runtime identity. Without
+        # it the page has no place to make a project, so the terminal checks could not start a session.
+        cmd += ["--tmpfs", f"/moose/projects:uid={uid},gid={uid},mode=0755"]
     port = probe.get("port")
     if port:
         cmd += ["-p", f"127.0.0.1::{port}"]
@@ -278,6 +284,16 @@ def probe_one(ref, probe, identity, network=None):
         url = None
         want_log = probe.get("log")
         problem = None
+
+        def finish(why):
+            # The app answers. A terminal app now gets the checks of tools/terminal_checks.py.
+            if not (terminal and port):
+                return True, why
+            box = terminal_checks.Box(name, user, host[0])
+            checked, lines = terminal_checks.run_checks(box, image)
+            print(f"--- terminal checks as {identity} ---\n" + "\n".join(lines), flush=True)
+            return (True, why) if checked else (False, f"{why}, but a terminal check failed")
+
         while time.time() < deadline:
             state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
                                    capture_output=True, text=True).stdout.strip()
@@ -322,9 +338,9 @@ def probe_one(ref, probe, identity, network=None):
                 # The app can answer even when a start step failed (a failure is only a warning), so also wait for the line that says it worked.
                 out = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
                 if want_log in out.stdout + out.stderr:
-                    return True, f"{answer}, log has {want_log!r}"
+                    return finish(f"{answer}, log has {want_log!r}")
             elif answer:
-                return True, answer
+                return finish(answer)
             time.sleep(2)
         if problem:
             return False, f"the app answered but {problem}"
@@ -337,7 +353,7 @@ def probe_one(ref, probe, identity, network=None):
         subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def probe(ref, spec):
+def probe(ref, spec, image=None):
     p = spec.get("probe") or {}
     ok = True
     # A capped file only breaks the container when it is exec'd. The one we know is exec'd
@@ -357,6 +373,10 @@ def probe(ref, spec):
     for c in caps:
         if c not in fatal:
             print(f"info file capabilities on {c} (fails if the app execs it)")
+    # A terminal app starts through the moose-terminal start script. Only those get the checks.
+    terminal = "/opt/moose-terminal/start.sh" in argv
+    if not terminal:
+        print("skip terminal checks: the image does not start through /opt/moose-terminal/start.sh")
     must = p.get("as", ["root", "nonroot"])
     services = p.get("services") or []
     network = f"probe-net-{os.getpid()}" if services else None
@@ -365,7 +385,7 @@ def probe(ref, spec):
         if services:
             service_names = start_services(services, network)
         for identity in ("root", "nonroot"):
-            passed, why = probe_one(ref, p, identity, network=network)
+            passed, why = probe_one(ref, p, identity, network=network, image=image, terminal=terminal)
             mark = "ok  " if passed else ("FAIL" if identity in must else "info")
             print(f"{mark} as {identity}: {why}")
             if not passed and identity in must:
@@ -425,7 +445,7 @@ def main():
         os.environ["SOURCE_DATE_EPOCH"] = epoch
         local = f"app-images/{args.name}:probe"
         run(build_args(args.name, spec, src, local, args.cache, push=False))
-        if not probe(local, spec):
+        if not probe(local, spec, args.name):
             summary([f"### {args.name}: probe FAILED", "", "Not pushed."])
             die("probe failed, not pushing")
         if not args.push:

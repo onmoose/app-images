@@ -1,0 +1,21 @@
+{
+  "projects": {
+    "fixture-alpha": {
+      "show": [
+        "Fixture codex question",
+        "Fixture codex item message"
+      ],
+      "hide": [
+        "Fixture codex other project"
+      ]
+    },
+    "fixture-other": {
+      "show": [
+        "Fixture codex other project"
+      ],
+      "hide": [
+        "Fixture codex question"
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "projects": {
+    "fixture-alpha": {
+      "show": [
+        "Fixture grok titled one",
+        "Fixture grok titled two"
+      ],
+      "hide": [
+        "Fixture grok other project"
+      ]
+    },
+    "fixture-other": {
+      "show": [
+        "Fixture grok other project"
+      ],
+      "hide": [
+        "Fixture grok titled one"
+      ]
+    }
+  }
+}

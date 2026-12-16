@@ -1,0 +1,4 @@
+{"type": "summary", "summary": "Fixture summary line"}
+{"type": "user", "isMeta": true, "timestamp": "2026-03-01T09:00:00.000Z", "message": {"role": "user", "content": "Fixture meta line the app added itself"}}
+{"type": "user", "timestamp": "2026-03-01T09:00:01.000Z", "message": {"role": "user", "content": "Fixture plain text question"}}
+{"type": "assistant", "timestamp": "2026-03-01T09:00:02.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Fixture answer"}]}}

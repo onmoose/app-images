@@ -1,0 +1,2 @@
+{"type": "session", "version": 3, "id": "5a17e5f0-0000-4000-8000-00000000001f", "timestamp": "2026-03-01T09:00:00.000Z", "cwd": "/moose/projects/fixture-alpha"}
+{"type": "message", "id": "a1b2c3d4", "timestamp": "2026-03-01T09:00:00.000Z", "message": {"role": "user", "content": "Fixture pi first question"}}

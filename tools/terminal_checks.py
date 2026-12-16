@@ -1,0 +1,394 @@
+"""Checks for terminal apps, run by the probe in tools/build.py after the page answers.
+
+A terminal app builds on moose-terminal. Its app.yml names commands, flags and a session
+layout that our packaging and the app's CLI must both still honor. Renovate moves the CLI's
+version every week and merges on a green build, so these checks are what catch a new version
+that renamed a flag, dropped a command, or changed where it keeps its sessions.
+
+They run with `docker exec` inside the probe container, once per identity in `as:`, and only
+where they apply. What applies is read from the image itself, never from upstream.yml:
+
+  commands   every command in app.yml resolves, and every /opt/moose-terminal file it names exists
+  flags      every flag in app.yml appears in the CLI's own --help
+  status     auth.status finishes in time and says "not logged in" (the probe holds no login)
+  sessions   fixture sessions (tests/terminal/<image>/) show on the page, once, in the right project
+  start      POST /start opens a tmux session, and after 10 seconds the CLI is still running in it
+
+Nothing after a real login is covered. That needs a secret, and this repo never gives one to a build.
+"""
+import html
+import http.client
+import io
+import json
+import os
+import re
+import shlex
+import subprocess
+import tarfile
+import time
+import urllib.parse
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HELPER = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "terminal_container.py"), encoding="utf-8").read()
+BASE = "/opt/moose-terminal"
+# The base's own limits (server.js): auth.status gets 10 seconds, and spawnSync kills it after that.
+STATUS_TIMEOUT = 10
+# How long a session must live. The CLI shows its login screen and waits.
+SESSION_WAIT = 10
+SHELLS = {"bash", "sh", "dash", "session.sh"}
+
+
+class Box:
+    """One probe container, seen as one identity."""
+
+    def __init__(self, name, user, netloc):
+        self.name, self.user, self.netloc = name, user, netloc
+
+    def exec(self, argv, stdin=None, timeout=120):
+        return subprocess.run(["docker", "exec", "-i", "--user", self.user, self.name] + argv,
+                              input=stdin, capture_output=True, timeout=timeout)
+
+    def ask(self, req, timeout=120):
+        r = self.exec(["python3", "-c", HELPER, json.dumps(req)], timeout=timeout)
+        try:
+            out = json.loads(r.stdout)
+        except ValueError:
+            return {"error": f"helper failed: {r.stderr.decode('utf-8', 'replace').strip()[-300:]}"}
+        return out
+
+    def http(self, method, path, form=None):
+        conn = http.client.HTTPConnection(self.netloc, timeout=30)
+        headers = {"Origin": f"http://{self.netloc}"}
+        body = None
+        if form is not None:
+            body = urllib.parse.urlencode(form, doseq=True)
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        conn.request(method, path, body, headers)
+        r = conn.getresponse()
+        data = r.read().decode("utf-8", "replace")
+        out = (r.status, dict(r.getheaders()), data)
+        conn.close()
+        return out
+
+
+def serves_page(box):
+    """True when this port serves the base's project page. opencode runs its own UI instead."""
+    try:
+        status, _, body = box.http("GET", "/")
+    except OSError:
+        return False
+    return status == 200 and "/static/app.js" in body and "<main>" in body
+
+
+def declaration(box):
+    r = box.exec(["cat", f"{BASE}/app.yml"])
+    if r.returncode != 0:
+        return None
+    return yaml.safe_load(r.stdout) or {}
+
+
+def argv_list(value):
+    return value if isinstance(value, list) and value and all(isinstance(a, str) for a in value) else None
+
+
+def declared_commands(decl):
+    """[(label, argv)] for every command app.yml declares. A bad shape is returned as argv None."""
+    found = []
+    for key in ("status", "login", "logout"):
+        if key in (decl.get("auth") or {}):
+            found.append((f"auth.{key}", (decl["auth"])[key]))
+    if "list" in (decl.get("sessions") or {}):
+        found.append(("sessions.list", decl["sessions"]["list"]))
+    for o in decl.get("launch_options") or []:
+        if "prepare" in o:
+            found.append((f"launch_options[{o.get('id')}].prepare", o["prepare"]))
+    return found
+
+
+def command_words(argv):
+    """The words that must resolve on PATH, and the /opt/moose-terminal files named.
+    `sh -c "codex remote-control stop; codex logout"` names two commands inside one string.
+    """
+    words, tokens = [argv[0]], list(argv[1:])
+    if os.path.basename(argv[0]) in ("sh", "bash", "dash") and "-c" in argv[1:-1]:
+        script = argv[argv.index("-c") + 1]
+        for part in re.split(r"&&|\|\||;|\||\n", script):
+            try:
+                parts = shlex.split(part)
+            except ValueError:
+                parts = part.split()
+            if parts:
+                words.append(parts[0])
+            tokens += parts[1:]
+    return words, [t for t in tokens if t.startswith(BASE + "/")]
+
+
+def check_commands(box, decl):
+    commands = declared_commands(decl)
+    if not commands:
+        return "skip", "app.yml declares no commands"
+    names, files = set(), set()
+    for label, argv in commands:
+        if not argv_list(argv):
+            return "FAIL", f"{label} must be a list of strings, got {argv!r}"
+        w, f = command_words(argv)
+        names.update(w)
+        files.update(f)
+    found = box.ask({"op": "which", "names": sorted(names)})
+    here = box.ask({"op": "exists", "paths": sorted(files)}) if files else {}
+    if "error" in found or "error" in here:
+        return "FAIL", found.get("error") or here.get("error")
+    bad = [f"{n} is not on PATH" for n in sorted(names) if not found.get(n)]
+    bad += [f"{p} does not exist" for p in sorted(files) if not here.get(p)]
+    if bad:
+        return "FAIL", "; ".join(bad)
+    return "ok", f"{len(commands)} commands resolve ({', '.join(sorted(names))})"
+
+
+def declared_flags(decl):
+    """[(where, flag)]: a dash flag, or a subcommand word like codex's resume."""
+    flags = []
+    sessions = decl.get("sessions") or {}
+    for key in ("resume_flag", "new_id_flag"):
+        if sessions.get(key):
+            flags.append((f"sessions.{key}", str(sessions[key])))
+    for o in decl.get("launch_options") or []:
+        for token in str(o.get("flag", "")).split():
+            if token.startswith("-"):
+                flags.append((f"launch_options[{o.get('id')}].flag", token))
+    return flags
+
+
+def flag_in(flag, text):
+    return re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", text) is not None
+
+
+def check_flags(box, decl):
+    info = box.ask({"op": "cli"})
+    if "error" in info:
+        return "FAIL", info["error"]
+    if not info.get("command"):
+        return "skip", "no MOOSE_TERMINAL_COMMAND (a plain shell)"
+    if not info.get("command_path"):
+        return "FAIL", f"{info['command']} (MOOSE_TERMINAL_COMMAND) is not on PATH"
+    cli, cli_path = info.get("cli"), info.get("cli_path")
+    if not cli_path:
+        return "FAIL", f"{info['command']} is a wrapper, but the CLI it runs with `exec` was not found on PATH"
+    flags = declared_flags(decl)
+    if not flags:
+        return "ok", f"{cli} is installed; app.yml declares no flags"
+    mine = [(w, f) for w, f in flags if f.startswith("--moose-")]
+    real = [(w, f) for w, f in flags if not f.startswith("--moose-")]
+    # A CLI can print its help on stderr, so both are read.
+    helps = {}
+
+    def help_of(*sub):
+        if sub not in helps:
+            r = box.ask({"op": "run", "argv": [cli, *sub, "--help"], "timeout": 30}, timeout=60)
+            if r.get("rc") is None or "error" in r:
+                helps[sub] = (False, r.get("error") or "no answer within 30 seconds")
+            else:
+                helps[sub] = (r["rc"] == 0, (r.get("out") or "") + (r.get("err") or ""))
+        return helps[sub]
+
+    bad = []
+    for where, flag in real:
+        if flag.startswith("-"):
+            ok, text = help_of()
+            if not ok:
+                bad.append(f"`{cli} --help` failed: {text.strip()[:200]}")
+                break
+            if not flag_in(flag, text):
+                bad.append(f"{where} {flag} is not in `{cli} --help`")
+        else:
+            # A word with no dash is a subcommand (codex resume): its own help must work.
+            ok, text = help_of(flag)
+            if not ok:
+                bad.append(f"{where} {flag} is not a subcommand: `{cli} {flag} --help` failed: {text.strip()[:200]}")
+    if bad:
+        return "FAIL", "; ".join(bad)
+    note = f"{len(real)} flags found in `{cli} --help`: {', '.join(f for _, f in real)}"
+    if mine:
+        note += f"; skipped {', '.join(f for _, f in mine)} (ours, read by a wrapper script, not a CLI flag)"
+    return "ok", note
+
+
+def check_status(box, decl):
+    cmd = (decl.get("auth") or {}).get("status")
+    if cmd is None:
+        return "skip", "no auth.status declared"
+    if not argv_list(cmd):
+        return "FAIL", f"auth.status must be a list of strings, got {cmd!r}"
+    # Once through the same environment the page server uses, once through the page.
+    r = box.ask({"op": "run", "argv": cmd, "timeout": STATUS_TIMEOUT}, timeout=STATUS_TIMEOUT + 30)
+    if "error" in r:
+        return "FAIL", r["error"]
+    if r.get("timeout"):
+        return "FAIL", f"auth.status did not finish in {STATUS_TIMEOUT} s (the page kills it then)"
+    if r.get("missing"):
+        return "FAIL", f"auth.status could not run: {r.get('error')}"
+    if r["rc"] == 0:
+        return "FAIL", f"auth.status exits 0 (logged in) but the probe holds no login. Output: {(r.get('out') or '').strip()[:200]}"
+    status, _, body = box.http("GET", "/")
+    if status != 200 or "Not logged in" not in body:
+        return "FAIL", f"the page does not show 'Not logged in' (HTTP {status})"
+    return "ok", f"auth.status exits {r['rc']} in {r['seconds']} s, the page shows 'Not logged in'"
+
+
+def make_project(box, name):
+    """Make and add a project through the page's own endpoints, like the Add project dialog."""
+    status, _, body = box.http("POST", "/folders", {"in": "projects", "name": name})
+    # 409: the folder is already there from an earlier check, which is fine.
+    if status not in (200, 409):
+        return f"POST /folders answered {status}: {body[:200]}"
+    status, _, body = box.http("POST", "/projects", {"folder": f"projects/{name}"})
+    if status != 200:
+        return f"POST /projects answered {status}: {body[:200]}"
+    return None
+
+
+def project_cards_missing(box):
+    """None when the base page can add a project and shows it as a card. Else why not."""
+    err = make_project(box, "probe-capability")
+    if err:
+        return err
+    status, _, page = box.http("GET", "/")
+    if 'data-folder="projects/probe-capability"' not in page:
+        return "an added project has no card on the page"
+    return None
+
+
+def card_names(page, rel):
+    """The session names in one project's card on the page."""
+    start = page.find(f'<div class="card" data-folder="{html.escape(rel, quote=True)}"')
+    if start < 0:
+        return None
+    end = page.find('<div class="card"', start + 10)
+    card = page[start:end if end > 0 else len(page)]
+    return [html.unescape(n) for n in re.findall(r'<span class="name">([^<]*)', card)]
+
+
+def fixture_tar(folder):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        tar.add(folder, arcname=".")
+    return buf.getvalue()
+
+
+def check_sessions(box, decl, image):
+    sessions = decl.get("sessions") or {}
+    if not (sessions.get("dir") or sessions.get("list")):
+        return "skip", "app.yml declares no sessions.dir or sessions.list"
+    folder = os.path.join(ROOT, "tests", "terminal", image)
+    expected_file = os.path.join(folder, "expected.json")
+    if not os.path.isfile(expected_file):
+        return "FAIL", f"app.yml declares sessions, so tests/terminal/{image}/ needs home/ and expected.json (see README)"
+    with open(expected_file, encoding="utf-8") as f:
+        expected = json.load(f)["projects"]
+    for name in expected:
+        err = make_project(box, name)
+        if err:
+            return "FAIL", err
+    # The files go in as the identity under test, so they belong to the uid the app runs as.
+    # tar --no-same-owner keeps it from trying chown, which cap_drop: ALL forbids.
+    r = box.exec(["sh", "-c", 'cd "$HOME" && tar -x --no-same-owner -f -'], stdin=fixture_tar(os.path.join(folder, "home")))
+    if r.returncode != 0:
+        return "FAIL", f"could not copy the fixture into HOME: {r.stderr.decode('utf-8', 'replace').strip()}"
+    status, _, page = box.http("GET", "/")
+    if status != 200:
+        return "FAIL", f"GET / answered {status}"
+    bad, shown = [], 0
+    for rel, want in expected.items():
+        names = card_names(page, f"projects/{rel}")
+        if names is None:
+            bad.append(f"no card for project {rel}")
+            continue
+        for n in want.get("show", []):
+            if names.count(n) != 1:
+                bad.append(f"in {rel}, {n!r} shows {names.count(n)} times, not once (the card has {names})")
+            else:
+                shown += 1
+        for n in want.get("hide", []):
+            if n in names:
+                bad.append(f"in {rel}, {n!r} must not show, but it does")
+    if bad:
+        return "FAIL", "; ".join(bad)
+    hidden = sum(len(w.get("hide", [])) for w in expected.values())
+    return "ok", f"{shown} fixture sessions show once, {hidden} stay hidden, in {len(expected)} projects"
+
+
+def check_start(box, cli_words):
+    """Start a session like the New session button, and see that the CLI lives on."""
+    name = "probe-start"
+    err = make_project(box, name)
+    if err:
+        return "FAIL", err
+    status, headers, body = box.http("POST", "/start", {"folder": f"projects/{name}"})
+    location = headers.get("Location", "")
+    if status != 303 or "?t=" not in location:
+        return "FAIL", f"POST /start answered {status} {location}: {re.sub('<[^>]+>', ' ', body)[:200].strip()}"
+    session = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["t"][0]
+    conf = f"{BASE}/tmux.conf"
+
+    def pane():
+        r = box.ask({"op": "run", "argv": ["tmux", "-f", conf, "list-sessions", "-F", "#{session_name} #{pane_pid}"]})
+        for line in (r.get("out") or "").splitlines():
+            n, _, pid = line.partition(" ")
+            if n == session:
+                return int(pid)
+        return None
+
+    if pane() is None:
+        return "FAIL", f"POST /start answered, but tmux has no session {session}"
+    if not cli_words:
+        return "ok", f"session {session} exists (a plain shell, nothing more to check)"
+    time.sleep(SESSION_WAIT)
+    pid = pane()
+    if pid is None:
+        return "FAIL", f"the tmux session {session} ended within {SESSION_WAIT} s"
+    procs = box.ask({"op": "tree", "pid": pid})
+    alive = [p for p in procs if p["comm"] not in SHELLS and any(w in p["cmd"] for w in cli_words)]
+    if not alive:
+        shown = box.ask({"op": "run", "argv": ["tmux", "-f", conf, "capture-pane", "-p", "-t", f"={session}:"]})
+        text = "\n".join(l for l in (shown.get("out") or "").splitlines() if l.strip())[-400:]
+        return "FAIL", (f"after {SESSION_WAIT} s the session holds only a shell, the CLI ({'/'.join(cli_words)}) has ended. "
+                        f"Processes: {[p['cmd'] for p in procs]}. Last screen: {text}")
+    return "ok", f"after {SESSION_WAIT} s `{alive[0]['cmd'][:60]}` still runs in session {session}"
+
+
+def run_checks(box, image):
+    """Run every check that applies. Returns (ok, [lines])."""
+    start = time.time()
+    lines, ok = [], True
+
+    def report(check, status, text):
+        nonlocal ok
+        lines.append(f"{status:<4} {check}: {text}")
+        if status == "FAIL":
+            ok = False
+
+    if not serves_page(box):
+        return True, ["skip terminal checks: the port does not serve the moose-terminal project page"]
+    # An image with no app.yml (oh-my-pi, herdr, moose-terminal) gets the page's defaults. Each
+    # check then says why it has nothing to do.
+    decl = declaration(box) or {}
+    report("commands", *check_commands(box, decl))
+    report("flags", *check_flags(box, decl))
+    report("status", *check_status(box, decl))
+    # The next two work through the page's project endpoints and its project cards. A base from before
+    # moose-terminal 12 differs there (some answer a POST with a redirect, some have no card to read),
+    # so they cannot run on it. The app moves to a newer base with Renovate's base image pull request.
+    why = project_cards_missing(box)
+    if why:
+        for check in ("sessions", "start"):
+            report(check, "skip", f"the base page is an older moose-terminal: {why}")
+    else:
+        report("sessions", *check_sessions(box, decl, image))
+        info = box.ask({"op": "cli"})
+        words = [w for w in (info.get("command"), info.get("cli")) if w]
+        report("start", *check_start(box, words))
+    lines.append(f"info terminal checks took {time.time() - start:.0f} s")
+    return ok, lines
+

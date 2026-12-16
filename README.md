@@ -23,6 +23,34 @@ images/<image>/
 
 Every build runs a **probe** before anything is published. The probe runs the image the way moose runs every app: `--cap-drop ALL` and `no-new-privileges`, once as root and once as uid 10001, and waits for the app to answer. It also fails an image whose start binary carries file capabilities, since the kernel refuses to run those under `cap_drop: ALL`. An image that fails the probe is never pushed.
 
+### Checks for terminal apps
+
+A terminal app also gets checks in the probe. Renovate moves the app's CLI to its newest release every week and merges on a green build, so these checks are what catch a release that broke our packaging. They run with `docker exec` after the page answers, once for each identity in `as:`. The code is `tools/terminal_checks.py`, and the part that runs inside the container is `tools/terminal_container.py`. Nothing is added to an image.
+
+Each check runs only where it applies. That is read from the image itself (does it start through `/opt/moose-terminal/start.sh`, does `/opt/moose-terminal/app.yml` exist, does the port serve the project page), so `upstream.yml` has no new keys. A check that does not apply prints `skip` with the reason. An image that does not serve the project page (`opencode`) gets none of them.
+
+| Check | What it catches |
+| --- | --- |
+| `commands` | A command in `app.yml` (`auth.*`, `sessions.list`, `launch_options[].prepare`) is not on PATH, or a file under `/opt/moose-terminal` that it names is missing. A `sh -c "..."` string is read command by command. |
+| `flags` | `resume_flag`, `new_id_flag` or a launch option's `flag` is not in the CLI's own `--help` (a word like codex's `resume` must be a subcommand whose `--help` works). The CLI is the first word of `MOOSE_TERMINAL_COMMAND`, or what a wrapper script `exec`s (`codex-session` runs `codex`). A flag that starts with `--moose-` is ours, read by a wrapper, so it is skipped and the line says so. |
+| `status` | `auth.status` does not finish in the 10 seconds the page allows, or exits 0 (logged in) while the probe holds no login, or the page does not show "Not logged in". |
+| `sessions` | An app with `sessions.dir` or `sessions.list` must list its saved sessions. The check copies fixture files into the data dir (owned by the identity), adds two projects through the page's own endpoints, and reads the project cards on `GET /`. Each name in `expected.json` under `show` must appear once. Each name under `hide` must not appear. |
+| `start` | `POST /start` with no options opens a tmux session, and after 10 seconds the CLI is still running in it (not only the bash that `session.sh` falls back to). Signed out, the CLI waits at its login screen, which counts. For a plain shell the session only has to exist. |
+
+For this the probe adds a `/moose/projects` tmpfs, owned by the identity, to a terminal app's container. moose binds that folder on a box.
+
+**Fixtures.** An app that declares `sessions.dir` or `sessions.list` needs `tests/terminal/<image>/`:
+
+```
+tests/terminal/<image>/
+  home/            # copied into the app's HOME; the same layout and field names the CLI writes
+  expected.json    # {"projects": {"fixture-alpha": {"show": [...], "hide": [...]}, "fixture-other": {...}}}
+```
+
+The two projects are always `fixture-alpha` and `fixture-other`, so a path in a fixture is `/moose/projects/fixture-alpha`. Put a session of the other project in `fixture-other`: it must not show in `fixture-alpha`. Add the edge cases the app's list helper handles (for Grok, a session with no title; for Claude Code, a first message stored as a list of blocks). Every id is a made-up UUID and every text is fake, because this repo is public. A change under `tests/terminal/<image>/` rebuilds and probes that image, and does not need a `revision:` bump, because the image does not change.
+
+These checks do not cover anything after a real login. That needs a secret, and this repo never gives one to a build.
+
 Published images carry an SBOM (a list of what is inside), build provenance, and a cosign signature made with this workflow's own GitHub identity. To check one:
 
 ```bash

@@ -1,0 +1,21 @@
+{
+  "projects": {
+    "fixture-alpha": {
+      "show": [
+        "Fixture pi first question",
+        "Fixture pi second question"
+      ],
+      "hide": [
+        "Fixture pi other project"
+      ]
+    },
+    "fixture-other": {
+      "show": [
+        "Fixture pi other project"
+      ],
+      "hide": [
+        "Fixture pi first question"
+      ]
+    }
+  }
+}

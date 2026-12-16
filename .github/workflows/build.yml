@@ -2,12 +2,13 @@ name: build
 
 # Pull requests build and probe. A merge to main builds, probes, and publishes.
 # Only the publish job can write packages, and only on main.
+# tests/** holds the fixtures of the terminal-app probe checks (see README).
 on:
   pull_request:
-    paths: ["images/**", "tools/**", ".github/workflows/**"]
+    paths: ["images/**", "tools/**", "tests/**", ".github/workflows/**"]
   push:
     branches: [main]
-    paths: ["images/**", "tools/**", ".github/workflows/**"]
+    paths: ["images/**", "tools/**", "tests/**", ".github/workflows/**"]
   workflow_dispatch:
     inputs:
       image:

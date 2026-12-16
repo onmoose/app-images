@@ -26,6 +26,8 @@ images/<image>/
 tools/
   build.py       # fetch, build, probe, and (with --push) publish one image
   plan.py        # print the CI matrix: which images a change rebuilds
+  terminal_checks.py, terminal_container.py   # extra probe checks for terminal apps (see README)
+tests/terminal/<image>/   # fixtures for those checks: sample session files and expected.json
 .github/workflows/build.yml   # PRs build and probe; a merge to main publishes and signs
 renovate.json                 # keeps pinned commits, base images and actions current
 ```
@@ -49,7 +51,7 @@ Needs Docker with buildx and Python with PyYAML. Builds are `linux/amd64` only. 
 
 **A published tag is never overwritten.** The tag is `<ref>-moose.<revision>` for a followed tag, `git-<short sha>-moose.<revision>` for a followed branch, `<version>-moose.<revision>` for an npm package or a release, and the revision alone (`1`, `2`) for our own source. Boxes pin images by digest, so a changed image under an old tag would lie about what it is. If you change anything in a folder and the upstream commit (or `version:`) stays the same, bump `revision:`. CI fails the PR until you do (`plan.py` marks a changed folder `if_exists: fail`). When Renovate moves the commit or the version, the tag changes on its own, so reset nothing. A folder with our own source has no upstream to move its tag, so every change to it bumps `revision:`, a Renovate one too.
 
-**The probe is moose's sandbox.** It runs the image with `--cap-drop ALL` and `no-new-privileges`, once as root and once as uid 10001, and fails a start binary that carries file capabilities. An image that fails is never pushed. Do not weaken the probe to get an image through. If the image cannot pass under these rules, it cannot run on a box either. The probe copies how the moose OS runs an app, so a change to that model in `onmoose/os` needs the same change in `tools/build.py`, in the same unit of work.
+**The probe is moose's sandbox.** It runs the image with `--cap-drop ALL` and `no-new-privileges`, once as root and once as uid 10001, and fails a start binary that carries file capabilities. An image that fails is never pushed. Terminal apps also get the checks in `tools/terminal_checks.py` (commands, flags, login status, saved sessions, a session start; see `README.md`). An app that lists saved sessions needs fixtures in `tests/terminal/<image>/`, with made-up content only. A change there rebuilds that image with `if_exists: skip`, so it needs no `revision:` bump. Do not weaken the probe to get an image through. If the image cannot pass under these rules, it cannot run on a box either. The probe copies how the moose OS runs an app, so a change to that model in `onmoose/os` needs the same change in `tools/build.py`, in the same unit of work.
 
 **`as:` narrows the probe only for a real reason.** Drop `root` from `as:` only when moose runs that app as its own service user, and say why in a comment (see `images/openfuse-web/upstream.yml`).
 

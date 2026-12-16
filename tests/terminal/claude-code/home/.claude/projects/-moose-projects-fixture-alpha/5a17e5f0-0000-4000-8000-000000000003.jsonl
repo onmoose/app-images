@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-03-03T09:00:00.000Z", "message": {"role": "user", "content": "<command-name>/clear</command-name>"}}
+{"type": "user", "timestamp": "2026-03-03T09:00:01.000Z", "message": {"role": "user", "content": "Fixture after command wrapper"}}
