@@ -313,11 +313,38 @@ function listConversations(folder) {
 function projectSessions(folder, running) {
   const saved = listConversations(folder);
   const taken = new Set();
-  const live = running.filter((s) => s.rel === folder.rel).map((s) => {
+  const mine = running.filter((s) => s.rel === folder.rel);
+  const found = new Map();
+  const claim = (s, c) => {
+    if (!c) return;
+    found.set(s.name, c);
+    taken.add(c.id);
+  };
+  // The exact matches first, so a guess by time cannot take one of theirs.
+  for (const s of mine) {
     const files = openFiles(s.pid);
-    const c = saved.find((c) => !taken.has(c.id) && c.file && files.has(c.file))
-      || saved.find((c) => !taken.has(c.id) && c.id === s.conversation);
-    if (c) taken.add(c.id);
+    claim(s, saved.find((c) => !taken.has(c.id) && c.file && files.has(c.file))
+      || saved.find((c) => !taken.has(c.id) && c.id === s.conversation));
+  }
+  // An app that declares sessions.match_start stamps a conversation as the
+  // session starts, so a fresh session takes the one stamped closest to it.
+  if (DECL && DECL.sessions && DECL.sessions.match_start) {
+    // A conversation is stamped after its session starts, never before (the
+    // second of slack is for tmux counting in whole seconds). The closest pairs
+    // are taken first, so a newer session cannot take an older one's.
+    const pairs = [];
+    for (const s of mine.filter((s) => !found.has(s.name) && !s.conversation)) {
+      for (const c of saved) {
+        const after = c.started - s.started;
+        if (after >= -1000 && after < 15000) pairs.push({ s, c, after });
+      }
+    }
+    for (const { s, c } of pairs.sort((a, b) => a.after - b.after)) {
+      if (!found.has(s.name) && !taken.has(c.id)) claim(s, c);
+    }
+  }
+  const live = mine.map((s) => {
+    const c = found.get(s.name);
     return { url: sessionUrl(folder.rel, s.name), name: c ? c.name : "New session", started: s.started, running: true, remote: s.remote };
   });
   const rest = saved.filter((c) => !taken.has(c.id))
@@ -529,7 +556,10 @@ async function startSessionRequest(req, res, rel, ids) {
   const folder = resolveFolder(rel);
   if (!folder) return fail(400, "That folder cannot be opened.");
   const method = authStatus().method;
-  const chosen = launchOptions(method).filter((o) => ids.includes(o.id) && o.available);
+  const asked = launchOptions(method).filter((o) => ids.includes(o.id));
+  const chosen = asked.filter((o) => o.available);
+  // Starting without an option the user turned on would look like it worked.
+  if (chosen.length < asked.length) return fail(409, "Could not turn that option on. Check that you are signed in, then try again.");
   const shown = {};
   for (const o of chosen.filter((o) => o.prepare)) {
     const out = await prepare(o.prepare, folder.dir);
