@@ -7,12 +7,12 @@
 // "extra/<Name>/<path>". No dependencies: only Node's own modules.
 "use strict";
 
-const { spawn, spawnSync } = require("child_process");
+const { execFile, spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const net = require("net");
 const path = require("path");
-const { EXTRA, resolveFolder, loadDeclaration, startSession, readRecent, readProjects, addProject } = require("./lib");
+const { SESSION_NAME, EXTRA, resolveFolder, loadDeclaration, startSession, runningSessions, openFiles, readRecent, readProjects, addProject } = require("./lib");
 
 const PORT = Number(process.env.PORT || 7681);
 const SOCK = "/tmp/moose-terminal/ttyd.sock";
@@ -41,6 +41,7 @@ for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => { ttyd.kill(); proces
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const folderUrl = (rel) => "/p/" + rel.split("/").map(encodeURIComponent).join("/");
 const conversationUrl = (rel, id) => folderUrl(rel) + "?s=" + encodeURIComponent(id);
+const sessionUrl = (rel, name) => folderUrl(rel) + "?t=" + encodeURIComponent(name);
 const CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const HEADERS = {
@@ -170,6 +171,8 @@ function launchOptions(method) {
     flag: o.flag,
     requiresAuth: o.requires_auth || null,
     available: !o.requires_auth || o.requires_auth === method,
+    remote: Boolean(o.remote),
+    prepare: Array.isArray(o.prepare) && o.prepare.length ? o.prepare : null,
   }));
 }
 
@@ -267,7 +270,7 @@ function listConversations(folder) {
       const out = JSON.parse(r.stdout);
       if (!Array.isArray(out)) return [];
       return out
-        .map((c) => ({ id: String(c && c.id || ""), name: String(c && c.name || "Session").slice(0, 80), started: Number(c && c.started) || 0 }))
+        .map((c) => ({ file: String(c && c.file || ""), id: String(c && c.id || ""), name: String(c && c.name || "Session").slice(0, 80), started: Number(c && c.started) || 0 }))
         .filter((c) => c.id)
         .sort((a, b) => b.started - a.started);
     } catch {
@@ -283,37 +286,67 @@ function listConversations(folder) {
   } catch {
     return [];
   }
-  const out = files.map((f) => ({ id: f.slice(0, -6), ...readSessionInfo(path.join(dir, f)) }));
+  const out = files.map((f) => ({ id: f.slice(0, -6), file: path.join(dir, f), ...readSessionInfo(path.join(dir, f)) }));
   out.sort((a, b) => b.started - a.started);
   return out;
 }
 
 // --- pages -----------------------------------------------------------------
 
-// One conversation row: the name as the link, and when it started underneath.
-function conversationRow(rel, c) {
-  return `<li><a class="sess" href="${esc(conversationUrl(rel, c.id))}" target="_blank" rel="noopener">
-<span class="name">${esc(c.name)}</span>
-<span class="sub">Started ${esc(ago(c.started))}</span></a></li>`;
+// A project's sessions, newest first: the running ones, then the saved
+// conversations no running session has. A running session takes the name of its
+// conversation. An open transcript wins over the id the session started with,
+// since the user can change conversation inside the app.
+function projectSessions(folder, running) {
+  const saved = listConversations(folder);
+  const taken = new Set();
+  const live = running.filter((s) => s.rel === folder.rel).map((s) => {
+    const files = openFiles(s.pid);
+    const c = saved.find((c) => !taken.has(c.id) && c.file && files.has(c.file))
+      || saved.find((c) => !taken.has(c.id) && c.id === s.conversation);
+    if (c) taken.add(c.id);
+    return { url: sessionUrl(folder.rel, s.name), name: c ? c.name : "New session", started: s.started, running: true, remote: s.remote };
+  });
+  const rest = saved.filter((c) => !taken.has(c.id))
+    .map((c) => ({ url: conversationUrl(folder.rel, c.id), name: c.name, started: c.started }));
+  return [...live, ...rest];
+}
+
+// One session row: the name as the link, and when it started underneath.
+function sessionRow(s) {
+  const state = s.running ? "Running · " : "";
+  const remote = s.remote ? ` <span class="badge"><span class="dot dot-info"></span>Remote</span>` : "";
+  return `<li><a class="sess" href="${esc(s.url)}" target="_blank" rel="noopener">
+<span class="name">${esc(s.name)}${remote}</span>
+<span class="sub">${state}Started ${esc(ago(s.started))}</span></a></li>`;
 }
 
 // A project panel: the folder path (not a link), an "Open terminal" link, the
-// list of its conversations, and a "New session" reveal with the launch options.
-function panel(rel, conversations, method) {
-  const rows = conversations.map((c) => conversationRow(rel, c)).join("");
+// list of its sessions, and a "New session" reveal with the launch options.
+function panel(rel, sessions, method) {
+  const rows = sessions.map(sessionRow).join("");
   const opts = launchOptions(method).map((o) =>
-    `<label class="toggle" data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
+    `<label class="toggle" ${o.remote ? "data-remote" : ""} data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
 <input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
 <span class="toggle-label">${esc(o.label)}</span></label>`).join("");
-  return `<div class="card"><div class="card-head">
+  return `<div class="card" data-folder="${esc(rel)}"><div class="card-head">
 <span class="proj-name">${esc(rel)}</span>
 <a class="open" href="${esc(folderUrl(rel))}" target="_blank" rel="noopener">Open terminal</a></div>
 ${rows ? `<ul class="rows">${rows}</ul>` : `<p class="empty">No sessions.</p>`}
 <details class="new-session"><summary>New session</summary>
-<form method="post" action="/start" class="session">
+<form method="post" action="/start" class="session" target="_blank">
 <input type="hidden" name="folder" value="${esc(rel)}">${opts}
 <button class="btn btn-primary btn-sm" type="submit">Start</button></form></details>
+<p class="hint start-status" role="status" hidden></p>
+<div class="login-code pair" hidden><span class="code"></span>
+<button type="button" class="btn btn-secondary btn-sm" data-copy="">Copy</button></div>
 </div>`;
+}
+
+// A login in one of these states is still going, so the button stays disabled.
+function loginBusy() {
+  const login = readLogin();
+  return Boolean(login) && ["running", "waiting", "verifying"].includes(login.state);
 }
 
 function authCard(auth) {
@@ -324,7 +357,7 @@ function authCard(auth) {
   return `<section class="card" data-auth>
 <h3>Login</h3>
 <span class="badge auth-badge"><span class="dot ${a.dot}"></span><span class="auth-text">${esc(a.text)}</span></span>
-<div class="auth-actions" id="login-action" ${conn ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary">Get login URL</button></form></div>
+<div class="auth-actions" id="login-action" ${conn ? "hidden" : ""}><form method="post" action="/login"><button class="btn btn-primary" ${loginBusy() ? "disabled" : ""}>Get login URL</button></form></div>
 ${canLogout ? `<div class="auth-actions" id="logout-action" ${conn ? "" : "hidden"}><form method="post" action="/logout"><button class="btn btn-secondary">Disconnect</button></form></div>` : ""}
 <div class="login-code" id="login-code" hidden>
 <a class="url" href="#" target="_blank" rel="noopener"></a><span class="code"></span>
@@ -363,10 +396,11 @@ function projectPage(res) {
     if (f) projectRows.push({ rel: f.rel, label: n, dir: f.dir });
   }
   projectRows.sort(byRecent);
+  const running = runningSessions();
 
   if (projects || projectRows.length) {
     body += `<section><h2>Projects</h2>${projectRows.length
-      ? projectRows.map((r) => panel(r.rel, listConversations(r), auth.method)).join("")
+      ? projectRows.map((r) => panel(r.rel, projectSessions(r, running), auth.method)).join("")
       : `<p class="empty">No projects yet.</p>`}</section>`;
   }
 
@@ -454,18 +488,46 @@ function addProjectRequest(res, rel) {
   json(res, 200, { ok: true, rel: folder.rel });
 }
 
+// Run an option's prepare command. It prints JSON: what to show the user
+// ({code, message}), or {error}. It can take a minute, so it must not block.
+function prepare(cmd, dir) {
+  return new Promise((resolve) => {
+    execFile(cmd[0], cmd.slice(1), { cwd: dir, encoding: "utf8", timeout: 320000 }, (err, stdout) => {
+      let out = {};
+      try {
+        out = JSON.parse(stdout) || {};
+      } catch {
+        // Not JSON; the exit status below still says whether it worked.
+      }
+      if (err && !out.error) out.error = "Could not get the session ready.";
+      resolve(out);
+    });
+  });
+}
+
 // Start the folder's session with the chosen launch options. The flags come from
-// the declaration, never from the request: only the option ids are read.
-function startSessionRequest(res, rel, ids) {
+// the declaration, never from the request: only the option ids are read. A plain
+// session is a form that opens a new tab, and gets sent to its terminal. A
+// remote one is steered from elsewhere, so the page sends it in the background
+// and gets JSON back.
+async function startSessionRequest(req, res, rel, ids) {
+  const wantsJson = String(req.headers.accept || "").includes("application/json");
+  const fail = (status, msg) => (wantsJson ? json(res, status, { error: msg }) : errorPage(res, status, msg));
   const folder = resolveFolder(rel);
-  if (!folder) return errorPage(res, 400, "That folder cannot be opened.");
+  if (!folder) return fail(400, "That folder cannot be opened.");
   const method = authStatus().method;
-  const flags = launchOptions(method)
-    .filter((o) => ids.includes(o.id) && o.available)
-    .map((o) => o.flag)
-    .join(" ");
-  startSession(folder.rel, flags);
-  redirect(res, "/");
+  const chosen = launchOptions(method).filter((o) => ids.includes(o.id) && o.available);
+  const shown = {};
+  for (const o of chosen.filter((o) => o.prepare)) {
+    const out = await prepare(o.prepare, folder.dir);
+    if (out.error) return fail(502, String(out.error));
+    Object.assign(shown, { code: out.code, message: out.message });
+  }
+  const remote = chosen.some((o) => o.remote);
+  const name = startSession(folder.rel, { flags: chosen.map((o) => o.flag).join(" "), remote });
+  if (!name) return fail(400, "That folder cannot be opened.");
+  if (wantsJson) return json(res, 200, { ...shown, url: sessionUrl(folder.rel, name) });
+  redirect(res, sessionUrl(folder.rel, name));
 }
 
 // Start the login flow: run the declared login command in a pty (login.py),
@@ -477,6 +539,9 @@ function startLogin(res) {
   if (cur && (cur.state === "running" || cur.state === "waiting")) return redirect(res, "/");
   fs.mkdirSync(path.dirname(LOGIN_STATE), { recursive: true });
   fs.rmSync(LOGIN_CODE, { force: true }); // a stale code from an earlier login must not be typed again
+  // Written before login.py starts, so the page never reads an older login's
+  // state while this one comes up.
+  fs.writeFileSync(LOGIN_STATE, JSON.stringify({ state: "running", url: null, code: null, output: "" }));
   const child = spawn("python3", ["/opt/moose-terminal/login.py", JSON.stringify(cmd), LOGIN_STATE, LOGIN_CODE], {
     detached: true, stdio: "ignore",
   });
@@ -557,7 +622,7 @@ function proxyUpgrade(req, socket, head) {
   if (!sameOrigin(req)) return refuse(403, "Forbidden");
   const args = url.searchParams.getAll("arg");
   if (args.length < 1 || args.length > 2 || !resolveFolder(args[0])) return refuse(403, "Forbidden");
-  if (args.length === 2 && !CONVERSATION.test(args[1])) return refuse(403, "Forbidden");
+  if (args.length === 2 && !CONVERSATION.test(args[1]) && !SESSION_NAME.test(args[1])) return refuse(403, "Forbidden");
   const up = net.connect(SOCK, () => {
     let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
@@ -592,9 +657,11 @@ async function handle(req, res) {
         }
         const folder = resolveFolder(rel);
         if (!folder) return errorPage(res, 404, "That folder is not one this app can open.");
-        const session = url.searchParams.get("s") || "";
-        if (session && !CONVERSATION.test(session)) return errorPage(res, 400, "That conversation is not valid.");
-        return terminalPage(res, folder, session);
+        const conversation = url.searchParams.get("s") || "";
+        if (conversation && !CONVERSATION.test(conversation)) return errorPage(res, 400, "That conversation is not valid.");
+        const running = url.searchParams.get("t") || "";
+        if (running && !SESSION_NAME.test(running)) return errorPage(res, 400, "That session is not valid.");
+        return terminalPage(res, folder, running || conversation);
       }
       return errorPage(res, 404, "Not found.");
     }
@@ -603,7 +670,7 @@ async function handle(req, res) {
       const form = await readForm(req);
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
       if (p === "/projects") return addProjectRequest(res, form.get("folder") || "");
-      if (p === "/start") return startSessionRequest(res, form.get("folder") || "", form.getAll("opt"));
+      if (p === "/start") return await startSessionRequest(req, res, form.get("folder") || "", form.getAll("opt"));
       if (p === "/login") return startLogin(res);
       if (p === "/login-code") return submitCode(res, form.get("code") || "");
       if (p === "/logout") return startLogout(res);

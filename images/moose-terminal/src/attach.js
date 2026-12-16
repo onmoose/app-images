@@ -1,10 +1,10 @@
 // ttyd runs this for each terminal tab, with the folder from the URL as its
-// first argument and an optional conversation id as the second (ttyd -a). It
-// checks both again, starts the app fresh or resuming that conversation, and
-// attaches to the new tmux session.
+// first argument and an optional second one (ttyd -a). It checks both again,
+// then joins the running session, or starts one (fresh, or resuming a saved
+// conversation) and attaches to it.
 "use strict";
 
-const { resolveFolder, loadDeclaration, startSession, attachTo, markUsed } = require("./lib");
+const { SESSION_NAME, resolveFolder, runningSessions, startSession, attachTo, markUsed } = require("./lib");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -14,18 +14,25 @@ if (!folder || (process.argv.length !== 3 && process.argv.length !== 4)) {
   process.exit(1);
 }
 
-let resumeArgs = "";
-if (process.argv[3]) {
-  if (!UUID.test(process.argv[3])) {
+// The second argument is a running session's name, or a saved conversation's id.
+const want = process.argv[3] || "";
+const running = runningSessions().filter((s) => s.rel === folder.rel);
+let name;
+if (SESSION_NAME.test(want)) {
+  if (!running.some((s) => s.name === want)) {
+    process.stdout.write("That session has ended. Go back to the projects page.\r\n");
+    process.exit(1);
+  }
+  name = want;
+} else {
+  if (want && !UUID.test(want)) {
     process.stdout.write("That conversation is not valid.\r\n");
     process.exit(1);
   }
-  const decl = loadDeclaration();
-  const flag = (decl && decl.sessions && decl.sessions.resume_flag) || "--resume";
-  resumeArgs = `${flag} ${process.argv[3]}`;
+  // A conversation that is already running is joined, not started twice.
+  const open = want && running.find((s) => s.conversation === want);
+  name = open ? open.name : startSession(folder.rel, { resume: want });
 }
-
-const name = startSession(folder.rel, "", resumeArgs);
 if (!name) {
   process.stdout.write("This folder cannot be opened.\r\n");
   process.exit(1);
