@@ -224,6 +224,8 @@ button.link:hover { text-decoration: underline; }
 .new-session summary:hover, .new-session[open] summary { background: var(--muted); }
 .new-session summary::-webkit-details-marker { display: none; }
 .new-session .session { margin-top: 12px; }
+/* With no launch options "New session" is the form itself: one small button. */
+.session-plain { display: block; }
 
 /* The "Add project" button sits below the project cards; give it breathing room. */
 #add-project { margin-top: 16px; }

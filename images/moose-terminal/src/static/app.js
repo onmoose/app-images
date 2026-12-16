@@ -138,10 +138,12 @@ document.querySelectorAll("form.session").forEach((form) => {
   form.addEventListener("submit", async (e) => {
     const remote = [...form.querySelectorAll(".toggle[data-remote]")].some((t) => !t.hidden && t.querySelector("input").checked);
     // A plain start opens its own tab, so the section closes right away. After a
-    // moment, so the browser has sent the form first.
+    // moment, so the browser has sent the form first. A form with no reveal
+    // (an app with no launch options) has no section to close.
     if (!remote) {
       setTimeout(() => {
-        form.closest("details").open = false;
+        const reveal = form.closest("details");
+        if (reveal) reveal.open = false;
         form.reset();
       });
       return;
@@ -172,7 +174,8 @@ document.querySelectorAll("form.session").forEach((form) => {
           pair.hidden = false;
         }
         // Started: close "New session". A failed start stays open to try again.
-        form.closest("details").open = false;
+        const reveal = form.closest("details");
+        if (reveal) reveal.open = false;
         form.reset();
         await refreshSessions(card);
       }
