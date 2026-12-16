@@ -208,6 +208,18 @@ function conversationDir(folder) {
   return path.join(process.env.HOME || "/tmp", dir.replace("{folder}", encodedFolder(folder.dir)));
 }
 
+// The text of a transcript message. It is a string, or a list of blocks (a
+// message sent from another device, or one with an image), of which only the
+// text ones count. Claude Code's own wrappers around slash commands are not what
+// the user wrote.
+function messageText(content) {
+  const text = Array.isArray(content)
+    ? content.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join(" ")
+    : typeof content === "string" ? content : "";
+  const clean = text.replace(/\s+/g, " ").trim();
+  return /^<(command-|local-command-)/.test(clean) ? "" : clean;
+}
+
 // The first user message is the conversation's name; the first timestamp is when
 // it started. Both are near the top, so only the head of the file is read.
 function readSessionInfo(file) {
@@ -227,8 +239,9 @@ function readSessionInfo(file) {
         continue;
       }
       if (!started && obj.timestamp) started = Date.parse(obj.timestamp) || 0;
-      if (!name && obj.type === "user" && obj.message && obj.message.content) {
-        name = String(obj.message.content).replace(/\s+/g, " ").trim().slice(0, 80);
+      // isMeta marks a line the app added itself.
+      if (!name && obj.type === "user" && !obj.isMeta && obj.message) {
+        name = messageText(obj.message.content).slice(0, 80);
       }
       if (name && started) break;
     }
