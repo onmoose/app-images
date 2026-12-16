@@ -123,7 +123,8 @@ def main():
             write(path, {"state": state, "url": url, "code": code, "output": clean(buf)[-2000:]})
             return
 
-    write(path, {"state": "verifying" if verifying else ("waiting" if (url or code) else "error"),
+    # Out of time. The state must say the login is over, so the page offers a new one.
+    write(path, {"state": "error",
                  "url": url, "code": code, "output": clean(buf)[-2000:]})
 
 

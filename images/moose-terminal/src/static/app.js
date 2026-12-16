@@ -16,6 +16,9 @@ function authLabel(auth) {
   return { text: "Logged in with " + auth.method, dot: "dot-success" };
 }
 
+// True while the request that starts a login is on its way.
+let startingLogin = false;
+
 function applyStatus(status) {
   const badge = document.querySelector(".auth-badge");
   if (badge) {
@@ -37,7 +40,9 @@ function applyStatus(status) {
       url.href = login.url;
       url.textContent = login.url;
       code.textContent = login.code || "";
-      box.querySelector("[data-copy]").dataset.copy = login.url + (login.code ? " " + login.code : "");
+      // The code is what the user types on the login page, so copy only that.
+      // A login with no code copies the link.
+      box.querySelector("[data-copy]").dataset.copy = login.code || login.url;
     }
   }
 
@@ -45,9 +50,16 @@ function applyStatus(status) {
   // in the browser, and nothing is pasted back. A login that prints only a URL
   // (Claude Code) is the paste-back flow: the browser shows a code to paste.
   const deviceCode = Boolean(login && login.code);
+  const failed = login && login.state === "error" && !status.auth.loggedIn;
+  const loginButton = document.querySelector("#login-action button");
+  if (loginButton) {
+    loginButton.disabled = startingLogin || Boolean(login && ["running", "waiting", "verifying"].includes(login.state));
+  }
+
   const hint = document.getElementById("login-hint");
   if (hint) {
-    hint.hidden = !waiting;
+    hint.hidden = !waiting && !failed;
+    if (failed) hint.textContent = "Sign-in did not finish. Try again.";
     if (waiting) hint.textContent = deviceCode
       ? "Open the link and enter this code."
       : "After you sign in, the browser shows a code. Paste it here.";
@@ -87,6 +99,91 @@ async function poll() {
   applyStatus(status);
 }
 
+// Start the login without leaving the page. The button stays disabled while the
+// app's login command works, and the poll below shows the link when it is there.
+const loginForm = document.querySelector('form[action="/login"]');
+if (loginForm) {
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = loginForm.querySelector("button");
+    button.disabled = true;
+    startingLogin = true;
+    let ok = false;
+    try {
+      ok = (await fetch("/login", { method: "POST" })).ok;
+    } catch {
+      // The server did not answer; the button comes back below.
+    }
+    startingLogin = false;
+    if (ok) await poll();
+    else button.disabled = false;
+  });
+}
+
+// Load the project page again and take this folder's session list from it, so
+// a session started in the background shows without losing the pairing code.
+async function refreshSessions(card) {
+  const r = await fetch("/");
+  if (!r.ok) return;
+  const page = new DOMParser().parseFromString(await r.text(), "text/html");
+  const fresh = [...page.querySelectorAll("[data-folder]")].find((c) => c.dataset.folder === card.dataset.folder);
+  const list = fresh && fresh.querySelector("ul.rows, p.empty");
+  const old = card.querySelector("ul.rows, p.empty");
+  if (list && old) old.replaceWith(list);
+}
+
+// A remote session is steered from another device, so starting one opens no
+// terminal: it runs in the background, and the button waits for the answer.
+document.querySelectorAll("form.session").forEach((form) => {
+  form.addEventListener("submit", async (e) => {
+    const remote = [...form.querySelectorAll(".toggle[data-remote]")].some((t) => !t.hidden && t.querySelector("input").checked);
+    // A plain start opens its own tab, so the section closes right away. After a
+    // moment, so the browser has sent the form first.
+    if (!remote) {
+      setTimeout(() => {
+        form.closest("details").open = false;
+        form.reset();
+      });
+      return;
+    }
+    e.preventDefault();
+    const card = form.closest("[data-folder]");
+    const button = form.querySelector('button[type="submit"]');
+    const status = card.querySelector(".start-status");
+    const pair = card.querySelector(".pair");
+    const say = (text) => {
+      status.textContent = text;
+      status.hidden = false;
+    };
+    button.disabled = true;
+    button.textContent = "Starting…";
+    pair.hidden = true;
+    say("Starting remote control. The first time can take a minute.");
+    try {
+      const r = await fetch("/start", { method: "POST", headers: { Accept: "application/json" }, body: new URLSearchParams(new FormData(form)) });
+      const data = await r.json();
+      if (!r.ok) {
+        say(data.error || "The session did not start.");
+      } else {
+        say(data.message || "Session started. Continue on your other device.");
+        if (data.code) {
+          pair.querySelector(".code").textContent = data.code;
+          pair.querySelector("[data-copy]").dataset.copy = data.code;
+          pair.hidden = false;
+        }
+        // Started: close "New session". A failed start stays open to try again.
+        form.closest("details").open = false;
+        form.reset();
+        await refreshSessions(card);
+      }
+    } catch {
+      say("The app did not answer. Try again.");
+    }
+    button.disabled = false;
+    button.textContent = "Start";
+  });
+});
+
 document.querySelectorAll("[data-copy]").forEach((b) => {
   b.addEventListener("click", async () => {
     try {
@@ -98,6 +195,18 @@ document.querySelectorAll("[data-copy]").forEach((b) => {
       // The Clipboard API can be refused outside a secure context; ignore.
     }
   });
+});
+
+// The list of sessions is drawn by the server, so load the page again when the
+// user comes back to this tab. Not while they are adding a project or signing in.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || document.querySelector("dialog[open]")) return;
+  // A session being started, or a pairing code being typed into another tab.
+  if (document.querySelector(".pair:not([hidden]), form.session button[disabled]")) return;
+  const code = document.getElementById("login-code");
+  const verifying = document.getElementById("login-verifying");
+  if ((code && !code.hidden) || (verifying && !verifying.hidden)) return;
+  location.reload();
 });
 
 // Poll only when the page carries auth or launch options.

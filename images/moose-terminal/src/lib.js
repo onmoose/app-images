@@ -72,26 +72,93 @@ function newSessionName(rel) {
   return "m" + h + "-" + crypto.randomBytes(3).toString("hex");
 }
 
+const TMUX = ["-f", path.join(__dirname, "tmux.conf")];
+const SESSION_NAME = /^m[0-9a-f]{12}-[0-9a-f]{6}$/;
+
 // Start a new tmux session for the folder and run session.sh in it. `flags` are
-// the launch-option flags to append to the app's command, and `resumeArgs` the
-// arguments that resume a specific conversation (for example "--resume <id>").
-// Both are empty for a fresh plain terminal. Returns the session name, or null
-// when the folder cannot be opened.
-function startSession(rel, flags = "", resumeArgs = "") {
+// the launch-option flags to append to the app's command, `resume` the id of a
+// saved conversation to go on with, and `remote` marks a session that can also
+// be steered from another device. Returns the session name, or null when the
+// folder cannot be opened.
+//
+// The page needs to know which conversation a running session writes, so it
+// lists it once. A resumed one is known. A fresh one is known when the app can
+// be told the id to use (sessions.new_id_flag in app.yml). Other apps are
+// matched by the file they hold open (see openFiles).
+function startSession(rel, { flags = "", resume = "", remote = false } = {}) {
   const folder = resolveFolder(rel);
   if (!folder) return null;
   const name = newSessionName(rel);
-  const args = ["-f", path.join(__dirname, "tmux.conf"), "new-session", "-d", "-s", name, "-c", folder.dir,
-    "-e", `MOOSE_FOLDER=${rel}`];
+  const sessions = (loadDeclaration() || {}).sessions || {};
+  let conversation = resume;
+  let args_ = "";
+  if (resume) {
+    args_ = `${sessions.resume_flag || "--resume"} ${resume}`;
+  } else if (sessions.new_id_flag) {
+    conversation = crypto.randomUUID();
+    args_ = `${sessions.new_id_flag} ${conversation}`;
+  }
+  const args = [...TMUX, "new-session", "-d", "-s", name, "-c", folder.dir, "-e", `MOOSE_FOLDER=${rel}`];
   // Only pass an env var when it has a value: tmux rejects an empty one, and a
   // missing var is the same as empty to session.sh.
   if (flags) args.push("-e", `MOOSE_LAUNCH_FLAGS=${flags}`);
-  if (resumeArgs) args.push("-e", `MOOSE_RESUME_ARGS=${resumeArgs}`);
+  if (args_) args.push("-e", `MOOSE_RESUME_ARGS=${args_}`);
   args.push("/opt/moose-terminal/session.sh");
   spawnSync("tmux", args, { stdio: "inherit" });
   // set-option takes a pane target, so the exact session name needs the ":" after it.
-  spawnSync("tmux", ["-f", path.join(__dirname, "tmux.conf"), "set-option", "-t", `=${name}:`, "@moose_folder", rel], { stdio: "ignore" });
+  const set = (key, value) => spawnSync("tmux", [...TMUX, "set-option", "-t", `=${name}:`, key, value], { stdio: "ignore" });
+  set("@moose_folder", rel);
+  if (conversation) set("@moose_conversation", conversation);
+  if (remote) set("@moose_remote", "1");
   return name;
+}
+
+// The running sessions, newest first. The folder is the last field, since it is
+// the only one that can hold the "|" that separates them.
+function runningSessions() {
+  const format = "#{session_name}|#{session_created}|#{pane_pid}|#{@moose_conversation}|#{@moose_remote}|#{@moose_folder}";
+  const r = spawnSync("tmux", [...TMUX, "list-sessions", "-F", format], { encoding: "utf8" });
+  if (r.status !== 0) return []; // no tmux server yet
+  return r.stdout.split("\n").filter(Boolean).map((line) => {
+    const [name, created, pid, conversation, remote, ...rest] = line.split("|");
+    return { name, started: Number(created) * 1000, pid: Number(pid), conversation, remote: remote === "1", rel: rest.join("|") };
+  }).filter((s) => SESSION_NAME.test(s.name)).sort((a, b) => b.started - a.started);
+}
+
+// The files held open by a session's processes. This is how a running session
+// is matched to its transcript for an app that cannot be told the id up front.
+function openFiles(pid) {
+  const children = new Map();
+  for (const entry of fs.readdirSync("/proc")) {
+    if (!/^[0-9]+$/.test(entry)) continue;
+    try {
+      // The parent pid is the second field after the ")" that ends the name.
+      const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(Number(entry));
+    } catch {
+      // The process ended while we were reading.
+    }
+  }
+  const files = new Set();
+  const queue = [pid];
+  while (queue.length) {
+    const p = queue.shift();
+    queue.push(...(children.get(p) || []));
+    try {
+      for (const fd of fs.readdirSync(`/proc/${p}/fd`)) {
+        try {
+          files.add(fs.readlinkSync(`/proc/${p}/fd/${fd}`));
+        } catch {
+          // Closed since the listing.
+        }
+      }
+    } catch {
+      // Ended, or not ours to read.
+    }
+  }
+  return files;
 }
 
 // Attach to a running session by name. Returns the tmux exit status.
@@ -146,4 +213,4 @@ function addProject(rel) {
   fs.renameSync(tmp, path.join(dir, "projects.json"));
 }
 
-module.exports = { MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed, readProjects, addProject };
+module.exports = { SESSION_NAME, runningSessions, openFiles, MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed, readProjects, addProject };
