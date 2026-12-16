@@ -8,6 +8,15 @@ tree, keeps the sessions whose summary names the project folder (from
 MOOSE_PROJECT_DIR) as their cwd, and prints [{id, name, started}]. `id` is the
 session id that `grok --resume <id>` takes, `name` the generated title, and
 `started` the creation time in epoch milliseconds.
+
+A session that never got a title is skipped. Grok writes a session directory as
+soon as it starts (we start it with --session-id), before any message is sent,
+and it only titles a session once it has answered. Grok's own /resume picker
+hides the untitled ones, so this does too. The message counts in summary.json
+do not tell them apart: a session with no message still has num_chat_messages
+2 (the system prompt), and a session whose message got no answer has
+num_messages above 0 but no title. A session that is running still shows on
+the page, because the base lists it from tmux.
 """
 import datetime
 import json
@@ -73,7 +82,9 @@ if os.path.isdir(root):
             if want and realpath(str(cwd or "")) != want:
                 continue
             session_id = pick(info, "id", "session_id", "sessionId") or sid
-            title = pick(data, "generated_title", "title", "session_summary") or "Session"
+            title = pick(data, "generated_title", "title", "session_summary")
+            if not title:
+                continue
             started = to_epoch(pick(data, "created_at", "updated_at"))
             if not started:
                 try:
