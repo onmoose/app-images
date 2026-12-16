@@ -7,7 +7,7 @@
 # recorded at build time.
 #
 # Asking the binary its own version, rather than reading a marker file, is what
-# keeps the pin across Antigravity's self-update. On 1.5.29 the background
+# keeps the pin across Antigravity's self-update. On 1.5.32 the background
 # updater runs and AGY_CLI_DISABLE_AUTO_UPDATE does not stop it, so a build can
 # move during a session. The next start sees the wrong version and puts the
 # pinned one back.

@@ -10,17 +10,24 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
 
-# --chmod: MOOSE_TERMINAL_COMMAND is run as a path, not through bash, so the
-# wrapper must be executable. The start step runs as `bash <path>`, so it works
-# either way; both are 0755 to keep them the same.
+# --chmod: the start step is run as `bash <path>`, so it works either way. pin.py
+# is run as `python3 <path>`. Both are 0755 to keep them the same.
 COPY --from=packaging --chmod=0755 start.d/antigravity.sh /opt/moose-terminal/start.d/antigravity.sh
-COPY --from=packaging --chmod=0755 antigravity-session.sh /opt/moose-terminal/antigravity-session.sh
 COPY --from=packaging --chmod=0755 pin.py /opt/moose-terminal/pin.py
+
+# The landing page reads app.yml at start: the login card and the launch option.
+# The status helper is a small script of ours that wraps `agy login --status`
+# (the base runs it as `python3`). The login helper wraps `agy login
+# --no-browser`: agy asks for a plan after the code and has no flag for it, so
+# the helper answers when there is one plan (see its header).
+COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging antigravity-auth-status.py /opt/moose-terminal/antigravity-auth-status.py
+COPY --from=packaging antigravity-login.py /opt/moose-terminal/antigravity-login.py
 
 # The download URL is built from the version, so only the checksum has to be
 # recorded. pin.py reads it from the release metadata and fails the build when
@@ -28,11 +35,13 @@ COPY --from=packaging --chmod=0755 pin.py /opt/moose-terminal/pin.py
 RUN python3 /opt/moose-terminal/pin.py "$VERSION" /opt/moose-terminal/antigravity.sha256
 
 # AGY_CLI_DISABLE_AUTO_UPDATE: the switch Google documents for its background
-# updater. On 1.5.29 it does not stop it (notes.md), so the start step enforces
-# the pin by comparing versions instead. It costs nothing to set.
-# MOOSE_TERMINAL_COMMAND: what a new session in a folder starts. It is the
-# wrapper, which runs the plain-text sign-in when there is no account yet.
+# updater. On 1.5.32 the updater still starts with it set (checked: the log
+# shows "Spawned background update process" with and without it), so the start
+# step enforces the pin by comparing versions instead. It costs nothing to set.
+# MOOSE_TERMINAL_COMMAND: what a new session in a folder starts. It is plain
+# `agy`: the landing page has its own login card (app.yml), so no wrapper has to
+# run the sign-in first. `agy` is in the home's bin folder, which is on PATH.
 ENV ANTIGRAVITY_VERSION=${VERSION} \
     AGY_CLI_DISABLE_AUTO_UPDATE=1 \
-    MOOSE_TERMINAL_COMMAND=/opt/moose-terminal/antigravity-session.sh \
+    MOOSE_TERMINAL_COMMAND=agy \
     MOOSE_TERMINAL_NAME="Antigravity CLI"
