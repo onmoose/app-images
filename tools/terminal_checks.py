@@ -37,6 +37,12 @@ BASE = "/opt/moose-terminal"
 STATUS_TIMEOUT = 10
 # How long a session must live. The CLI shows its login screen and waits.
 SESSION_WAIT = 10
+# The first moose-terminal revision these checks are written for and tested against. A project
+# card on the page (data-folder) exists from revision 9, and a New session that starts in one click
+# when the app has no launch options from revision 12. Older bases answer the project endpoints in
+# other ways, so `sessions` and `start` skip for them, and the skip line names the base. For this
+# revision and newer, a missing page or card is a FAIL: it means a change broke what the checks need.
+MIN_BASE = 12
 SHELLS = {"bash", "sh", "dash", "session.sh"}
 
 
@@ -77,7 +83,7 @@ def serves_page(box):
     """True when this port serves the base's project page. opencode runs its own UI instead."""
     try:
         status, _, body = box.http("GET", "/")
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return False
     return status == 200 and "/static/app.js" in body and "<main>" in body
 
@@ -207,6 +213,9 @@ def check_flags(box, decl):
             ok, text = help_of(flag)
             if not ok:
                 bad.append(f"{where} {flag} is not a subcommand: `{cli} {flag} --help` failed: {text.strip()[:200]}")
+            elif text == help_of()[1]:
+                # A CLI that does not know the word can fall back to its root help and exit 0.
+                bad.append(f"{where} {flag} is not a subcommand: `{cli} {flag} --help` prints the same as `{cli} --help`")
     if bad:
         return "FAIL", "; ".join(bad)
     note = f"{len(real)} flags found in `{cli} --help`: {', '.join(f for _, f in real)}"
@@ -221,27 +230,34 @@ def check_status(box, decl):
         return "skip", "no auth.status declared"
     if not argv_list(cmd):
         return "FAIL", f"auth.status must be a list of strings, got {cmd!r}"
-    # Once through the same environment the page server uses, once through the page.
+    # Run through the same environment the page server uses. The page is not asked as well: GET /
+    # runs auth.status again, and two cold runs in a row could time out on a slow runner. The
+    # sessions and start checks load the page anyway.
     r = box.ask({"op": "run", "argv": cmd, "timeout": STATUS_TIMEOUT}, timeout=STATUS_TIMEOUT + 30)
     if "error" in r:
         return "FAIL", r["error"]
+    # The page treats a timeout, or a command that cannot run, as "signed out". That would hide a
+    # broken command, so here each of them is a FAIL.
     if r.get("timeout"):
         return "FAIL", f"auth.status did not finish in {STATUS_TIMEOUT} s (the page kills it then)"
     if r.get("missing"):
         return "FAIL", f"auth.status could not run: {r.get('error')}"
+    text = (r.get("out") or "") + (r.get("err") or "")
+    if r["rc"] in (126, 127):
+        return "FAIL", f"auth.status crashed: exit {r['rc']} (command not found or not executable). Output: {text.strip()[:200]}"
+    if "Traceback (most recent call last)" in text:
+        return "FAIL", f"auth.status crashed with a Python traceback: {text.strip()[-300:]}"
     if r["rc"] == 0:
         return "FAIL", f"auth.status exits 0 (logged in) but the probe holds no login. Output: {(r.get('out') or '').strip()[:200]}"
-    status, _, body = box.http("GET", "/")
-    if status != 200 or "Not logged in" not in body:
-        return "FAIL", f"the page does not show 'Not logged in' (HTTP {status})"
-    return "ok", f"auth.status exits {r['rc']} in {r['seconds']} s, the page shows 'Not logged in'"
+    return "ok", f"auth.status exits {r['rc']} in {r['seconds']} s (not logged in)"
 
 
 def make_project(box, name):
     """Make and add a project through the page's own endpoints, like the Add project dialog."""
     status, _, body = box.http("POST", "/folders", {"in": "projects", "name": name})
-    # 409: the folder is already there from an earlier check, which is fine.
-    if status not in (200, 409):
+    # 409 is also what the server answers for any other mkdir error (a folder that is not writable),
+    # so only its "already there" message counts as fine. That happens when an earlier check made it.
+    if status != 200 and not (status == 409 and "already there" in body):
         return f"POST /folders answered {status}: {body[:200]}"
     status, _, body = box.http("POST", "/projects", {"folder": f"projects/{name}"})
     if status != 200:
@@ -329,7 +345,7 @@ def check_start(box, cli_words):
     location = headers.get("Location", "")
     if status != 303 or "?t=" not in location:
         return "FAIL", f"POST /start answered {status} {location}: {re.sub('<[^>]+>', ' ', body)[:200].strip()}"
-    session = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["t"][0]
+    session = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["t"][0]  # "?t=" is in location, checked above
     conf = f"{BASE}/tmux.conf"
 
     def pane():
@@ -358,10 +374,21 @@ def check_start(box, cli_words):
     return "ok", f"after {SESSION_WAIT} s `{alive[0]['cmd'][:60]}` still runs in session {session}"
 
 
-def run_checks(box, image):
-    """Run every check that applies. Returns (ok, [lines])."""
+def cli_words(box):
+    info = box.ask({"op": "cli"})
+    return [w for w in (info.get("command"), info.get("cli")) if w]
+
+
+def run_checks(box, image, base=None):
+    """Run every check that applies. Returns (ok, [lines]).
+
+    `base` is the number of the moose-terminal image this one builds on (None when unknown).
+    Only a base older than MIN_BASE may skip checks because its page differs. On a current base,
+    a page or a project card that is not there is a FAIL, never a skip.
+    """
     start = time.time()
     lines, ok = [], True
+    old = base is not None and base < MIN_BASE
 
     def report(check, status, text):
         nonlocal ok
@@ -369,26 +396,41 @@ def run_checks(box, image):
         if status == "FAIL":
             ok = False
 
+    def guarded(check, fn, *args):
+        # One broken check must not end the build with a traceback: the other identity still runs.
+        try:
+            report(check, *fn(*args))
+        except Exception as e:  # noqa: BLE001 (every kind of error is a FAIL line for this check)
+            report(check, "FAIL", f"the check itself failed: {type(e).__name__}: {e}")
+
     if not serves_page(box):
-        return True, ["skip terminal checks: the port does not serve the moose-terminal project page"]
+        if old:
+            return True, [f"skip terminal checks: the page of moose-terminal {base} (older than {MIN_BASE}) is not the one these checks read"]
+        return False, ["FAIL page: the port does not serve the moose-terminal project page (GET / has no /static/app.js and <main>)"]
     # An image with no app.yml (oh-my-pi, herdr, moose-terminal) gets the page's defaults. Each
     # check then says why it has nothing to do.
-    decl = declaration(box) or {}
-    report("commands", *check_commands(box, decl))
-    report("flags", *check_flags(box, decl))
-    report("status", *check_status(box, decl))
-    # The next two work through the page's project endpoints and its project cards. A base from before
-    # moose-terminal 12 differs there (some answer a POST with a redirect, some have no card to read),
-    # so they cannot run on it. The app moves to a newer base with Renovate's base image pull request.
-    why = project_cards_missing(box)
-    if why:
+    try:
+        decl = declaration(box) or {}
+    except Exception as e:  # noqa: BLE001
+        report("app.yml", "FAIL", f"could not read it: {type(e).__name__}: {e}")
+        decl = {}
+    guarded("commands", check_commands, box, decl)
+    guarded("flags", check_flags, box, decl)
+    guarded("status", check_status, box, decl)
+    if old:
         for check in ("sessions", "start"):
-            report(check, "skip", f"the base page is an older moose-terminal: {why}")
+            report(check, "skip", f"moose-terminal {base} is older than {MIN_BASE}: its page has no project cards to read")
     else:
-        report("sessions", *check_sessions(box, decl, image))
-        info = box.ask({"op": "cli"})
-        words = [w for w in (info.get("command"), info.get("cli")) if w]
-        report("start", *check_start(box, words))
+        # On a current base the project endpoints and cards must work. A problem is a FAIL.
+        try:
+            err = project_cards_missing(box)
+        except Exception as e:  # noqa: BLE001
+            err = f"{type(e).__name__}: {e}"
+        if err:
+            for check in ("sessions", "start"):
+                report(check, "FAIL", f"the base page cannot add a project: {err}")
+        else:
+            guarded("sessions", check_sessions, box, decl, image)
+            guarded("start", lambda: check_start(box, cli_words(box)))
     lines.append(f"info terminal checks took {time.time() - start:.0f} s")
     return ok, lines
-

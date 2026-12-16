@@ -253,7 +253,19 @@ def stop_services(names, network):
     subprocess.run(["docker", "network", "rm", network], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def probe_one(ref, probe, identity, network=None, image=None, terminal=False):
+def base_revision(name, spec):
+    """The number of the moose-terminal image this one builds on, or None. moose-terminal itself is its own base."""
+    if name == "moose-terminal":
+        return spec["revision"]
+    try:
+        with open(os.path.join(ROOT, "images", name, "Dockerfile"), encoding="utf-8") as f:
+            m = re.search(r"^FROM\s+ghcr\.io/onmoose/moose-terminal:(\d+)", f.read(), re.M)
+    except OSError:
+        return None
+    return int(m.group(1)) if m else None
+
+
+def probe_one(ref, probe, identity, network=None, image=None, terminal=False, base=None):
     uid = "0" if identity == "root" else NONROOT.split(":")[0]
     user = "0:0" if identity == "root" else NONROOT
     name = f"probe-{os.getpid()}-{identity}"
@@ -290,7 +302,7 @@ def probe_one(ref, probe, identity, network=None, image=None, terminal=False):
             if not (terminal and port):
                 return True, why
             box = terminal_checks.Box(name, user, host[0])
-            checked, lines = terminal_checks.run_checks(box, image)
+            checked, lines = terminal_checks.run_checks(box, image, base)
             print(f"--- terminal checks as {identity} ---\n" + "\n".join(lines), flush=True)
             return (True, why) if checked else (False, f"{why}, but a terminal check failed")
 
@@ -375,8 +387,14 @@ def probe(ref, spec, image=None):
             print(f"info file capabilities on {c} (fails if the app execs it)")
     # A terminal app starts through the moose-terminal start script. Only those get the checks.
     terminal = "/opt/moose-terminal/start.sh" in argv
+    base = base_revision(image, spec) if terminal else None
     if not terminal:
         print("skip terminal checks: the image does not start through /opt/moose-terminal/start.sh")
+    elif not p.get("port"):
+        # start.sh always runs the page server on a port, so a terminal app with no probe.port would
+        # skip every check and look green. That is a mistake in upstream.yml, so it fails.
+        print("FAIL a terminal app (it starts through /opt/moose-terminal/start.sh) needs probe.port, or no terminal check can run")
+        ok = False
     must = p.get("as", ["root", "nonroot"])
     services = p.get("services") or []
     network = f"probe-net-{os.getpid()}" if services else None
@@ -385,7 +403,7 @@ def probe(ref, spec, image=None):
         if services:
             service_names = start_services(services, network)
         for identity in ("root", "nonroot"):
-            passed, why = probe_one(ref, p, identity, network=network, image=image, terminal=terminal)
+            passed, why = probe_one(ref, p, identity, network=network, image=image, terminal=terminal, base=base)
             mark = "ok  " if passed else ("FAIL" if identity in must else "info")
             print(f"{mark} as {identity}: {why}")
             if not passed and identity in must:
