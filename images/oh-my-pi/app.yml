@@ -1,0 +1,33 @@
+# What oh-my-pi can do on the landing page. The moose-terminal base reads this
+# at start and turns it into the page's session list and launch options.
+#
+# There is no auth section on purpose. oh-my-pi's login is per-provider
+# (`omp login`, or /login in the TUI), not one account, and the TUI starts a
+# setup wizard that asks for it on first run. A single "sign in with your
+# account" card cannot fit it, so the page shows no login card.
+#
+# sessions: oh-my-pi stores each session as a JSONL file under
+#   ~/.omp/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl, grouped by
+#   the working directory (<path> is the path with slashes replaced by dashes).
+#   That nested layout does not fit the base's flat listing, so sessions.list
+#   names a command that walks it and prints [{id, name, started}] (see
+#   omp-sessions.py). resume_flag is the flag that resumes one:
+#   `omp --resume <session-id>` (upstream's help says it takes an id prefix, a
+#   path or nothing, and the full id works).
+#
+# new_id_flag: oh-my-pi has `--session-id <id>`: it opens the session with that
+#   id (a lowercase UUID), or starts one under it. The base picks a UUID and
+#   starts `omp --session-id <uuid>`, so the page knows which saved session a
+#   running one is and lists it once.
+#
+# oh-my-pi has no launch options. The only toggle a coding agent gets is remote
+# control. oh-my-pi has a collab feature (a link that lets another person view
+# or steer a session through a relay), but no flag starts it: it is the /collab
+# command in the TUI, or the collab.autoStart setting in oh-my-pi's own
+# config.yml. The relay is a third-party host (collab.relayUrl, wss://my.omp.sh
+# by default). A launch option needs a flag, so "New session" is one plain
+# button.
+sessions:
+  resume_flag: "--resume"
+  new_id_flag: "--session-id"
+  list: ["python3", "/opt/moose-terminal/omp-sessions.py"]
