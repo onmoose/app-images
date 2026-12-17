@@ -2,8 +2,9 @@
 """List oh-my-pi's saved sessions for the landing page, as JSON the base reads.
 
 oh-my-pi stores each session as a JSONL file under
-~/.omp/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl, where <path> is
-the working directory with slashes replaced by dashes. Line 1 is a title record
+~/.omp/agent/sessions/<folder>/<timestamp>_<session-id>.jsonl, with one folder
+per working directory (its name comes from the path, in more than one form, so
+this script never reads it and matches the header's cwd instead). Line 1 is a title record
 ({"type": "title", "title": "..."}: the title is empty until oh-my-pi names the
 session). Line 2 is the session header with the id, cwd and timestamp. This walks
 that tree, keeps the sessions whose header names the project folder
@@ -66,7 +67,7 @@ def text_of(content):
 
 def read_messages(f):
     """Read the lines after the header until the first user message with text.
-    Returns (has_message, name). Lines can be very large, so the file is read
+    Returns (has_user_message, name). Lines can be very large, so the file is read
     line by line and not as a fixed-size head."""
     has_message = False
     for line in f:
@@ -81,16 +82,15 @@ def read_messages(f):
         msg = obj.get("message")
         if not isinstance(msg, dict):
             continue
-        role = msg.get("role")
-        if role == "system":
+        # Only a message the person typed counts. A user message that oh-my-pi
+        # added itself (attribution is not "user") and an assistant message do
+        # not name the session, and alone they do not make it worth listing.
+        if msg.get("role") != "user" or msg.get("attribution", "user") != "user":
             continue
         has_message = True
-        # A user message that oh-my-pi added itself (attribution is not "user")
-        # is not what the person typed, so it does not name the session.
-        if role == "user" and msg.get("attribution", "user") == "user":
-            text = " ".join(text_of(msg.get("content")).split())
-            if text:
-                return True, text[:80]
+        text = " ".join(text_of(msg.get("content")).split())
+        if text:
+            return True, text[:80]
     return has_message, ""
 
 

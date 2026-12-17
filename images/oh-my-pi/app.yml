@@ -7,8 +7,8 @@
 # account" card cannot fit it, so the page shows no login card.
 #
 # sessions: oh-my-pi stores each session as a JSONL file under
-#   ~/.omp/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl, grouped by
-#   the working directory (<path> is the path with slashes replaced by dashes).
+#   ~/.omp/agent/sessions/<folder>/<timestamp>_<session-id>.jsonl, one folder
+#   per working directory (the name comes from the path).
 #   That nested layout does not fit the base's flat listing, so sessions.list
 #   names a command that walks it and prints [{id, name, started}] (see
 #   omp-sessions.py). resume_flag is the flag that resumes one:

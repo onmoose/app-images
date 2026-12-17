@@ -1,0 +1,4 @@
+{"type":"title","v":1,"title":"","updatedAt":"2026-03-06T09:00:00.000Z","pad":"          "}
+{"type":"session","version":3,"id":"0a17e5f0-0000-4000-8000-000000000006","timestamp":"2026-03-06T09:00:00.000Z","cwd":"/moose/projects/fixture-alpha"}
+{"type":"message","id":"bb000006","parentId":null,"timestamp":"2026-03-06T09:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Fixture omp agent only note"}],"attribution":"agent"}}
+{"type":"message","id":"bb000007","parentId":"bb000006","timestamp":"2026-03-06T09:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Fixture omp assistant reply"}]}}
