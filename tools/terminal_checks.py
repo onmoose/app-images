@@ -13,6 +13,8 @@ where they apply. What applies is read from the image itself, never from upstrea
   status     auth.status finishes in time and says "not logged in" (the probe holds no login)
   sessions   fixture sessions (tests/terminal/<image>/) show on the page, once, in the right project
   start      POST /start opens a tmux session, and after 10 seconds the CLI is still running in it
+  end        when the CLI is killed, the tmux session ends (no shell is left) and attach.js writes the end code;
+             a plain detach writes no code and leaves the session (from moose-terminal 13)
 
 Nothing after a real login is covered. That needs a secret, and this repo never gives one to a build.
 """
@@ -43,6 +45,11 @@ SESSION_WAIT = 10
 # other ways, so `sessions` and `start` skip for them, and the skip line names the base. For this
 # revision and newer, a missing page or card is a FAIL: it means a change broke what the checks need.
 MIN_BASE = 12
+# The first moose-terminal revision where the session ends with the CLI. Older bases fall back to a
+# shell, which is what the `end` check exists to catch, so on them it skips.
+END_BASE = 13
+# What attach.js writes when a session ended (static/term.js reads it): OSC 7681 ; ended BEL.
+END_CODE = "\x1b]7681;ended\x07"
 SHELLS = {"bash", "sh", "dash", "session.sh"}
 
 
@@ -374,6 +381,47 @@ def check_start(box, cli_words):
     return "ok", f"after {SESSION_WAIT} s `{alive[0]['cmd'][:60]}` still runs in session {session}"
 
 
+def check_end(box, words):
+    """End the CLI in a session and see the session go, as a tab sees it.
+
+    A session that only falls back to a shell would pass `start`, and the user would find a
+    shell they did not ask for. This kills the CLI like a crash and needs the tmux session to be
+    gone, with the end code written by attach.js. A detach must leave the session and write no code.
+    """
+    if not words:
+        return "skip", "a plain shell base: the session is a shell by design"
+    name = "probe-end"
+    err = make_project(box, name)
+    if err:
+        return "FAIL", err
+    seen = []
+    for mode in ("detach", "exit"):
+        status, headers, body = box.http("POST", "/start", {"folder": f"projects/{name}"})
+        location = headers.get("Location", "")
+        if status != 303 or "?t=" not in location:
+            return "FAIL", f"POST /start answered {status} {location}: {re.sub('<[^>]+>', ' ', body)[:200].strip()}"
+        session = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["t"][0]
+        r = box.ask({"op": "attach", "session": session, "folder": f"projects/{name}", "words": words,
+                     "mode": mode, "shells": sorted(SHELLS)}, timeout=90)
+        if "error" in r:
+            return "FAIL", r["error"]
+        shown = re.sub(r"\s+", " ", re.sub(r"\x1b(\[[0-9;?]*[A-Za-z]|\(B)", "", r["out"]))[-200:].strip()
+        if mode == "detach":
+            if r["gone"] or END_CODE in r["out"]:
+                return "FAIL", f"a plain detach must leave the session and write no end code (session gone: {r['gone']}, code: {END_CODE in r['out']})"
+            box.ask({"op": "run", "argv": ["tmux", "-f", f"{BASE}/tmux.conf", "kill-session", "-t", f"={session}"]})
+            continue
+        if not r["killed"]:
+            return "FAIL", f"the CLI ({'/'.join(words)}) did not run in the session within 15 s, so its end could not be tested. Screen: {shown}"
+        if not r["gone"]:
+            return "FAIL", (f"after the CLI was killed ({r['killed'][0]}) the tmux session {session} is still there, "
+                            f"so the user lands in a shell. Check session.sh. Screen: {shown}")
+        if END_CODE not in r["out"]:
+            return "FAIL", f"the session ended, but attach.js did not write the end code (ESC ] 7681 ; ended BEL). It wrote: {shown}"
+        seen.append(r["killed"][0])
+    return "ok", f"killing `{seen[0]}` ended the session and attach.js wrote the end code; a detach wrote none"
+
+
 def cli_words(box):
     info = box.ask({"op": "cli"})
     return [w for w in (info.get("command"), info.get("cli")) if w]
@@ -389,6 +437,7 @@ def run_checks(box, image, base=None):
     start = time.time()
     lines, ok = [], True
     old = base is not None and base < MIN_BASE
+    pre_end = base is not None and base < END_BASE
 
     def report(check, status, text):
         nonlocal ok
@@ -432,5 +481,9 @@ def run_checks(box, image, base=None):
         else:
             guarded("sessions", check_sessions, box, decl, image)
             guarded("start", lambda: check_start(box, cli_words(box)))
+            if pre_end:
+                report("end", "skip", f"moose-terminal {base} is older than {END_BASE}: its session falls back to a shell")
+            else:
+                guarded("end", lambda: check_end(box, cli_words(box)))
     lines.append(f"info terminal checks took {time.time() - start:.0f} s")
     return ok, lines

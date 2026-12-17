@@ -4,7 +4,14 @@
 // conversation) and attaches to it.
 "use strict";
 
-const { SESSION_NAME, resolveFolder, runningSessions, startSession, attachTo, markUsed } = require("./lib");
+const { SESSION_NAME, resolveFolder, runningSessions, startSession, sessionExists, attachTo, markUsed } = require("./lib");
+
+// The page learns that a session ended from this hidden escape code (an OSC
+// sequence, which a terminal reads and does not draw). static/term.js registers
+// a handler for 7681 on ttyd's terminal. It is written here, after tmux has
+// finished, so tmux cannot swallow it. A dropped network never reaches this
+// line, so ttyd's own reconnect still handles that.
+const ENDED = "\x1b]7681;ended\x07";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -20,7 +27,7 @@ const running = runningSessions().filter((s) => s.rel === folder.rel);
 let name;
 if (SESSION_NAME.test(want)) {
   if (!running.some((s) => s.name === want)) {
-    process.stdout.write("That session has ended. Go back to the projects page.\r\n");
+    process.stdout.write("That session has ended. Go back to the projects page.\r\n" + ENDED);
     process.exit(1);
   }
   name = want;
@@ -42,4 +49,7 @@ try {
 } catch (e) {
   process.stderr.write(`could not save when ${folder.rel} was used: ${e.message}\n`);
 }
-process.exit(attachTo(name));
+const status = attachTo(name);
+// tmux also returns when the user only detaches, so check the session is gone.
+if (!sessionExists(name)) process.stdout.write(ENDED);
+process.exit(status);

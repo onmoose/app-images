@@ -1,6 +1,7 @@
 // The one HTTP port of a terminal app. It serves:
 //   /                         the project page
 //   /p/<folder>/<path>        the terminal page for that folder
+//   /logo                     the app's logo, when the image has one
 //   /browse?rel=<folder>      the folder picker's directory listing (JSON)
 //   /tty/...                  ttyd (xterm.js and its WebSocket), proxied from a unix socket
 // A <folder> is written as its path under /moose: "projects/<path>" or
@@ -44,6 +45,24 @@ const conversationUrl = (rel, id) => folderUrl(rel) + "?s=" + encodeURIComponent
 const sessionUrl = (rel, name) => folderUrl(rel) + "?t=" + encodeURIComponent(name);
 const CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+// The app's logo. An app image may put one at /opt/moose-terminal/logo.svg or
+// logo.png. It is looked up once at start. SVG comes first because it is sharp
+// at any size and is the usual brand format; PNG is accepted for the apps that
+// only have a raster logo. Other formats (jpg, webp) are not, to keep the list
+// short. With no file, the pages show the app name as text.
+const LOGO = [["logo.svg", "image/svg+xml"], ["logo.png", "image/png"]]
+  .map(([f, type]) => ({ file: path.join(__dirname, f), type }))
+  .find((l) => fs.existsSync(l.file)) || null;
+
+// The h1 of the project page and the error page: the logo when there is one,
+// else the name. The <img> alt keeps the name for screen readers and search.
+// The page loads the SVG through <img>, and a browser never runs script in an
+// SVG that is loaded that way. The /logo response also carries its own CSP, so
+// opening /logo in a tab cannot run script either.
+const heading = () => (LOGO
+  ? `<h1 class="logo"><img src="/logo" alt="${esc(APP)}"></h1>`
+  : `<h1>${esc(APP)}</h1>`);
+
 const HEADERS = {
   "Content-Security-Policy": "default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff",
@@ -73,7 +92,7 @@ function page(title, body, opts = {}) {
 }
 
 function errorPage(res, status, msg) {
-  send(res, status, page(APP, `<main><h1>${esc(APP)}</h1><p class="error">${esc(msg)}</p><p><a href="/">Back to projects</a></p></main>`));
+  send(res, status, page(APP, `<main>${heading()}<p class="error">${esc(msg)}</p><p><a href="/">Back to projects</a></p></main>`));
 }
 
 // A request that changes something must come from this host's own pages.
@@ -314,6 +333,8 @@ function projectSessions(folder, running) {
   const saved = listConversations(folder);
   const taken = new Set();
   const mine = running.filter((s) => s.rel === folder.rel);
+  // A shell session runs no conversation, so it never takes a saved one's name.
+  const agents = mine.filter((s) => !s.shell);
   const found = new Map();
   const claim = (s, c) => {
     if (!c) return;
@@ -321,7 +342,7 @@ function projectSessions(folder, running) {
     taken.add(c.id);
   };
   // The exact matches first, so a guess by time cannot take one of theirs.
-  for (const s of mine) {
+  for (const s of agents) {
     const files = openFiles(s.pid);
     claim(s, saved.find((c) => !taken.has(c.id) && c.file && files.has(c.file))
       || saved.find((c) => !taken.has(c.id) && c.id === s.conversation));
@@ -333,7 +354,7 @@ function projectSessions(folder, running) {
     // second of slack is for tmux counting in whole seconds). The closest pairs
     // are taken first, so a newer session cannot take an older one's.
     const pairs = [];
-    for (const s of mine.filter((s) => !found.has(s.name) && !s.conversation)) {
+    for (const s of agents.filter((s) => !found.has(s.name) && !s.conversation)) {
       for (const c of saved) {
         const after = c.started - s.started;
         if (after >= -1000 && after < 15000) pairs.push({ s, c, after });
@@ -345,7 +366,8 @@ function projectSessions(folder, running) {
   }
   const live = mine.map((s) => {
     const c = found.get(s.name);
-    return { url: sessionUrl(folder.rel, s.name), name: c ? c.name : "New session", started: s.started, running: true, remote: s.remote };
+    // A shell is never a saved conversation, so it always shows as "Terminal".
+    return { url: sessionUrl(folder.rel, s.name), name: s.shell ? "Terminal" : c ? c.name : "New session", started: s.started, running: true, remote: s.remote };
   });
   const rest = saved.filter((c) => !taken.has(c.id))
     .map((c) => ({ url: conversationUrl(folder.rel, c.id), name: c.name, started: c.started }));
@@ -419,7 +441,7 @@ function projectPage(res) {
   const recent = readRecent();
   const auth = authStatus();
   const byRecent = (a, b) => (recent[b.rel] || 0) - (recent[a.rel] || 0) || a.label.localeCompare(b.label);
-  let body = `<main><h1>${esc(APP)}</h1>`;
+  let body = `<main>${heading()}`;
 
   // Top: the login status, when the app declares an auth command.
   if (DECL && DECL.auth && Array.isArray(DECL.auth.status) && DECL.auth.status.length) {
@@ -488,7 +510,12 @@ function terminalPage(res, folder, session) {
   const keys = [["esc", "Esc"], ["ctrl", "Ctrl"], ["tab", "Tab"], ["left", "←"], ["up", "↑"], ["down", "↓"], ["right", "→"]]
     .map(([k, l]) => `<button type="button" data-key="${k}">${l}</button>`).join("");
   send(res, 200, page(`${label} · ${APP}`, `<header><a href="/">← Projects</a><span class="folder">${esc(label)}</span></header>
-<iframe id="term" src="${esc(src)}" title="Terminal"></iframe><nav id="keys" aria-label="Extra keys">${keys}</nav>`,
+<iframe id="term" src="${esc(src)}" title="Terminal"></iframe><nav id="keys" aria-label="Extra keys">${keys}</nav>
+<section id="ended" hidden><h1>Session ended</h1><p>${esc(APP)} has closed.</p>
+<button type="button" id="close-window" class="btn btn-primary">Close window</button>
+<p id="closed-note" hidden>You can close this tab now. <a href="/">Back to projects</a></p>
+<form method="post" action="/start"><input type="hidden" name="folder" value="${esc(folder.rel)}"><input type="hidden" name="shell" value="1">
+<button type="submit" class="btn btn-secondary btn-sm">Open the terminal</button></form></section>`,
   { cls: "terminal", script: "term.js" }));
 }
 
@@ -555,11 +582,21 @@ function prepare(cmd, dir) {
 // session is a form that opens a new tab, and gets sent to its terminal. A
 // remote one is steered from elsewhere, so the page sends it in the background
 // and gets JSON back.
-async function startSessionRequest(req, res, rel, ids) {
+//
+// With shell set, it starts a plain bash in the folder instead. The "Session
+// ended" section posts this from its Open the terminal button. It goes through
+// the same Origin check and code path as any start, and takes no options.
+async function startSessionRequest(req, res, rel, ids, shell) {
   const wantsJson = String(req.headers.accept || "").includes("application/json");
   const fail = (status, msg) => (wantsJson ? json(res, status, { error: msg }) : errorPage(res, status, msg));
   const folder = resolveFolder(rel);
   if (!folder) return fail(400, "That folder cannot be opened.");
+  if (shell) {
+    const name = startSession(folder.rel, { shell: true });
+    if (!name) return fail(400, "That folder cannot be opened.");
+    if (wantsJson) return json(res, 200, { url: sessionUrl(folder.rel, name) });
+    return redirect(res, sessionUrl(folder.rel, name));
+  }
   const method = authStatus().method;
   const asked = launchOptions(method).filter((o) => ids.includes(o.id));
   const chosen = asked.filter((o) => o.available);
@@ -637,6 +674,21 @@ function statusJson(res) {
 
 const TYPES = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2" };
 
+function logoFile(res) {
+  if (!LOGO) return errorPage(res, 404, "Not found.");
+  fs.readFile(LOGO.file, (err, data) => {
+    if (err) return errorPage(res, 404, "Not found.");
+    // The CSP blocks script and everything else in an SVG opened on its own
+    // (the default-src 'none' also stops it loading other files). Inline style
+    // is allowed because SVG logos use it. The logo only changes with the image,
+    // so a day of cache is safe, and a new image shows its logo after a day at most.
+    send(res, 200, data, LOGO.type, {
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "Cache-Control": "public, max-age=86400",
+    });
+  });
+}
+
 function staticFile(res, name) {
   // Only the page's own assets: style.css, app.js and term.js at the top, and
   // the self-hosted fonts under fonts/. Nothing else, so a URL cannot read a
@@ -694,6 +746,7 @@ async function handle(req, res) {
       if (p === "/") return projectPage(res);
       if (p === "/status") return statusJson(res);
       if (p === "/browse") return browseJson(res, url.searchParams.get("rel") || "projects");
+      if (p === "/logo") return logoFile(res);
       if (p === "/favicon.ico") return send(res, 204, "");
       if (p.startsWith("/static/")) return staticFile(res, p.slice(8));
       if (p.startsWith("/p/")) {
@@ -718,7 +771,7 @@ async function handle(req, res) {
       const form = await readForm(req);
       if (p === "/folders") return newFolder(res, form.get("in") || "", form.get("name") || "");
       if (p === "/projects") return addProjectRequest(res, form.get("folder") || "");
-      if (p === "/start") return await startSessionRequest(req, res, form.get("folder") || "", form.getAll("opt"));
+      if (p === "/start") return await startSessionRequest(req, res, form.get("folder") || "", form.getAll("opt"), form.get("shell") === "1");
       if (p === "/login") return startLogin(res);
       if (p === "/login-code") return submitCode(res, form.get("code") || "");
       if (p === "/logout") return startLogout(res);
