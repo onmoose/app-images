@@ -1,0 +1,3 @@
+{"type":"title","v":1,"title":"","updatedAt":"2026-03-03T09:00:00.000Z","pad":"          "}
+{"type":"session","version":3,"id":"0a17e5f0-0000-4000-8000-000000000003","timestamp":"2026-03-03T09:00:00.000Z","cwd":"/moose/projects/fixture-alpha"}
+{"type":"model_change","id":"aa000001","parentId":null,"timestamp":"2026-03-03T09:00:00.000Z","model":"fixture/model"}

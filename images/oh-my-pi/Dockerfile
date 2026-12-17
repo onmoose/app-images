@@ -7,7 +7,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -20,6 +20,19 @@ RUN set -eux; cd /tmp; \
     rm -f omp-linux-x64 SHA256SUMS.txt; \
     /opt/omp/bin/omp --version
 
+# The start step proves the baked binary runs in the image (see start.d/omp.sh),
+# so the probe's log line means oh-my-pi itself is present.
+COPY --from=packaging start.d/omp.sh /opt/moose-terminal/start.d/omp.sh
+
+# The landing page reads app.yml at start: how to list and resume sessions. The
+# script walks oh-my-pi's session tree (the base runs it as `python3`).
+COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+COPY --from=packaging omp-sessions.py /opt/moose-terminal/
+
+# No fd or ripgrep is baked in: oh-my-pi searches with the code inside its own
+# binary and its native addon, and a session that only reads and edits files
+# downloads nothing on first use.
+#
 # PI_BUILD_URL points omp's update and build-service checks at a dead host, so
 # the TUI boots with no version notice and no outbound call. MOOSE_TERMINAL_COMMAND:
 # what a new session in a folder starts. /opt/omp/bin is on PATH. The binary

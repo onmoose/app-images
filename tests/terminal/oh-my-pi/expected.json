@@ -1,0 +1,27 @@
+{
+  "projects": {
+    "fixture-alpha": {
+      "show": [
+        "Fixture omp first question",
+        "Fixture omp titled session",
+        "Fixture omp real question"
+      ],
+      "hide": [
+        "Fixture omp second question",
+        "Fixture omp injected note",
+        "Fixture omp other project",
+        "Fixture omp agent only note",
+        "Fixture omp assistant reply",
+        "Session"
+      ]
+    },
+    "fixture-other": {
+      "show": [
+        "Fixture omp other project"
+      ],
+      "hide": [
+        "Fixture omp first question"
+      ]
+    }
+  }
+}

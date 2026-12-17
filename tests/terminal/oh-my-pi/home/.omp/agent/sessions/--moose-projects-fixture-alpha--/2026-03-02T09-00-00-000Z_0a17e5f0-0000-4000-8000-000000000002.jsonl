@@ -1,0 +1,4 @@
+{"type":"title","v":1,"title":"Fixture omp titled session","updatedAt":"2026-03-02T09:00:00.000Z","pad":"          "}
+{"type":"session","version":3,"id":"0a17e5f0-0000-4000-8000-000000000002","timestamp":"2026-03-02T09:00:00.000Z","cwd":"/moose/projects/fixture-alpha"}
+{"type":"model_change","id":"aa000001","parentId":null,"timestamp":"2026-03-02T09:00:00.000Z","model":"fixture/model"}
+{"type":"message","id":"m1","parentId":"aa000001","timestamp":"2026-03-02T09:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Fixture omp second question"}],"attribution":"user"}}

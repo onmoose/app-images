@@ -7,11 +7,14 @@
 # here.
 release: can1357/oh-my-pi
 version: v19.4.3
-revision: 3
+revision: 4
 license: MIT
 probe:
   port: 7681
   path: /
   tmpfs: [/tmp]
   data: [/home/moose]
+  # The base's page answers even when the CLI is missing, so the probe also
+  # waits for the line start.d/omp.sh prints once the pinned `omp --version` runs.
+  log: "is installed"
   timeout: 120
