@@ -7,7 +7,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -26,8 +26,23 @@ RUN set -eux; cd /tmp; \
 # with the base's tmux (see start.d/herdr.sh).
 COPY --from=packaging start.d/herdr.sh /opt/moose-terminal/start.d/herdr.sh
 
+# herdr-session starts Herdr in a named session per project folder (see
+# herdr-session.sh for why: a plain `herdr` would show the first project's
+# folder in every project's tab).
+COPY --from=packaging --chmod=0755 herdr-session.sh /opt/herdr/bin/herdr-session
+
+# The logo the landing page shows in place of the app name. It is the same icon
+# the moose catalog shows for Herdr, so the app looks the same in the catalog
+# and on its page. The file is not changed. It is the maker's trademark, and we
+# use it only to name the app. moose is not affiliated with the maker.
+COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
+
 # MOOSE_TERMINAL_COMMAND: what a new session in a folder starts. /opt/herdr/bin
-# is on PATH, so `herdr` resolves to the baked binary.
+# is on PATH, so `herdr-session` runs the baked binary. There is no app.yml on
+# purpose: Herdr has no login, no launch option (it has no remote control; its
+# `--remote` attaches to Herdr on another machine over SSH) and no list of
+# conversations to resume. Its saved sessions are whole workspaces, and
+# herdr-session already joins the right one for each folder.
 ENV PATH=/opt/herdr/bin:$PATH \
-    MOOSE_TERMINAL_COMMAND=herdr \
+    MOOSE_TERMINAL_COMMAND=herdr-session \
     MOOSE_TERMINAL_NAME=herdr
