@@ -16,13 +16,22 @@ Requests:
   {"op": "cli"}                          the CLI behind MOOSE_TERMINAL_COMMAND (see below)
   {"op": "run", "argv": [...], "timeout": 10}   run a command, answer rc, out, err, seconds
   {"op": "tree", "pid": 123}             that process and its children: pid, ppid, comm, cmd
+  {"op": "attach", "session": "m...", "folder": "projects/x", "words": [...], "mode": "exit"|"detach", "shells": [...]}
+                                         attach.js in a pty, like a ttyd tab. "exit" kills the CLI (words) and answers
+                                         what attach.js wrote and whether the session is gone. "detach" presses Ctrl+B d.
 """
+import fcntl
 import json
 import os
+import pty
 import re
+import select
 import shutil
+import signal
+import struct
 import subprocess
 import sys
+import termios
 import time
 
 SERVER = "/opt/moose-terminal/server.js"
@@ -114,6 +123,75 @@ def tree(pid):
     return out
 
 
+def pane_pid(session, env):
+    r = run(["tmux", "-f", "/opt/moose-terminal/tmux.conf", "list-sessions", "-F", "#{session_name} #{pane_pid}"], 10, env)
+    for line in (r.get("out") or "").splitlines():
+        name, _, pid = line.partition(" ")
+        if name == session:
+            return int(pid)
+    return None
+
+
+def attach(req, env):
+    """Run attach.js in a pty, the way ttyd does for a tab, and see how it ends.
+
+    mode "exit": wait for the CLI to run in the session, kill it (a crash), and read what
+    attach.js writes until it exits. mode "detach": press Ctrl+B d and read the same.
+    """
+    session, words, shells = req["session"], req["words"], set(req["shells"])
+    argv = ["node", "/opt/moose-terminal/attach.js", req["folder"], session]
+    pid, fd = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        os.execvpe(argv[0], argv, dict(env, TERM="xterm-256color"))
+    out = b""
+
+    def pump(seconds):
+        nonlocal out
+        end = time.time() + seconds
+        while time.time() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                out += chunk
+
+    def alive():
+        p = pane_pid(session, env)
+        procs = tree(p) if p else []
+        return [q for q in procs if q["comm"] not in shells and any(w in q["cmd"] for w in words)]
+
+    killed = []
+    start = time.time()
+    # The CLI needs time to start (and attach.js to attach) before it is ended or detached.
+    while time.time() - start < 15 and not (alive() if req["mode"] == "exit" else pane_pid(session, env)):
+        pump(0.3)
+    pump(1)
+    if req["mode"] == "exit":
+        for q in alive():
+            killed.append(q["cmd"][:60])
+            os.kill(q["pid"], signal.SIGKILL)
+    else:
+        os.write(fd, b"\x02d")
+    # attach.js exits when tmux does.
+    exited = None
+    end = time.time() + 10
+    while time.time() < end and exited is None:
+        pump(0.3)
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            exited = status
+    if exited is None:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+    pump(0.2)
+    gone = pane_pid(session, env) is None
+    return {"killed": killed, "exited": exited is not None, "gone": gone, "out": out.decode("utf-8", "replace")}
+
+
 def main():
     req = json.loads(sys.argv[1])
     env = server_env()
@@ -133,6 +211,8 @@ def main():
         out = run(req["argv"], req.get("timeout", 10), env)
     elif op == "tree":
         out = tree(req["pid"])
+    elif op == "attach":
+        out = attach(req, env)
     else:
         out = {"error": f"unknown op {op}"}
     print(json.dumps(out))

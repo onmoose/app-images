@@ -81,6 +81,9 @@ html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45
 main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
 
 h1 { font-family: var(--font-display); font-size: 2rem; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 24px; font-weight: 400; }
+/* The logo in place of the name. It is a little higher than a line of the h1 (3rem against the 2rem text), because a logo file usually has empty space around its mark. It is never wider than the page, so a wide logo shrinks on a phone instead of overflowing. */
+h1.logo { line-height: 0; }
+h1.logo img { height: 3rem; width: auto; max-width: 100%; object-fit: contain; object-position: left center; }
 h2 { font-size: 0.95rem; font-weight: 600; color: var(--muted-fg); margin: 28px 0 10px; }
 a { color: var(--accent); }
 code { font-size: 0.9em; }
@@ -290,3 +293,11 @@ body.terminal .folder { color: #aaa; overflow: hidden; text-overflow: ellipsis; 
 #keys button { flex: 1 0 auto; min-width: 44px; padding: 8px 6px; background: #222; color: #eee; border-color: #333; }
 #keys button.armed { background: var(--accent); border-color: var(--accent); }
 @media (pointer: coarse) { #keys { display: flex; } }
+
+/* The "Session ended" section: a small light card that replaces the terminal
+ * when the app exits, so the page's own buttons keep their colors. Close
+ * window is the main action; Open the terminal is the small one under it. */
+#ended { margin: auto; width: min(22rem, calc(100% - 32px)); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 24px; text-align: center; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); }
+#ended h1 { margin: 0; }
+#ended p { margin: 0; color: var(--muted-fg); }
+#ended form { margin: 4px 0 0; }

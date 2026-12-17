@@ -34,8 +34,8 @@ if ! getent passwd "$(id -u)" >/dev/null; then
 fi
 
 # A CLI image adds its own steps here (Claude Code installs its pinned version).
-# A failed step is logged and the terminal still starts, so the user can see
-# the error and use the shell.
+# A failed step is logged and the page still starts, so the container log shows
+# the error, and the user can still open a plain shell from the page.
 for step in /opt/moose-terminal/start.d/*.sh; do
   [ -e "$step" ] || continue
   echo "start step: $step"

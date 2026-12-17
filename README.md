@@ -10,6 +10,8 @@ It also builds moose's **terminal apps**: command-line tools such as AI coding a
 
 A terminal app that ships **its own web UI** builds on the base for the tools it brings (git, gh, Node, Python, ripgrep, mise) and runs its own server instead of the base's project page. `images/opencode` is the first one: `opencode serve`, behind a small proxy on port 4096 that adds the server password OpenCode always asks for.
 
+An app image can give its project page a logo: put `logo.svg` (or `logo.png`) in `/opt/moose-terminal/`, for example with `COPY logo.svg /opt/moose-terminal/logo.svg`. The page then shows the logo in place of the app name (the name stays as the image's `alt` text). An image with no logo shows the name as text. Keep the logo's license in the comment next to that `COPY` line.
+
 ## How it works
 
 One folder per image under `images/`. A folder points at the upstream repo at a pinned commit. There are no forks: the build fetches exactly that commit and builds it.
@@ -38,6 +40,7 @@ Each check runs only where it applies. That is read from the image itself (does 
 | `status` | `auth.status` does not finish in the 10 seconds the page allows, or exits 0 (logged in) while the probe holds no login, exits 126 or 127 (command not found), or prints a Python traceback. The page treats a timeout or a crash as signed out, so only this check can see them. The page is not asked as well, because `GET /` would run the command a second time. |
 | `sessions` | An app with `sessions.dir` or `sessions.list` must list its saved sessions. The check copies fixture files into the data dir (owned by the identity), adds two projects through the page's own endpoints, and reads the project cards on `GET /`. Each name in `expected.json` under `show` must appear once. Each name under `hide` must not appear. |
 | `start` | `POST /start` with no options opens a tmux session, and after 10 seconds the CLI is still running in it (not only the bash that `session.sh` falls back to). Signed out, the CLI waits at its login screen, which counts. For a plain shell the session only has to exist. |
+| `end` | The session survives the end of its CLI, so the user lands in a shell. The check starts a session, attaches `attach.js` in a pty (a pseudo terminal, as ttyd does for a tab), and kills the CLI like a crash. The tmux session must be gone within 10 seconds, and `attach.js` must have written the end code (`ESC ] 7681 ; ended BEL`) that the page reads to show "Session ended". A second session is detached with Ctrl+B d: it must stay, and no code may be written, so a dropped network never shows the end page. A plain shell base (no `MOOSE_TERMINAL_COMMAND`) prints `skip`, since its session is a shell by design. It runs from moose-terminal 13 (`END_BASE` in `tools/terminal_checks.py`), and older bases print `skip` with the number. |
 
 For this the probe adds a `/moose/projects` tmpfs, owned by the identity, to a terminal app's container. moose binds that folder on a box.
 

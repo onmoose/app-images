@@ -78,21 +78,26 @@ const SESSION_NAME = /^m[0-9a-f]{12}-[0-9a-f]{6}$/;
 // Start a new tmux session for the folder and run session.sh in it. `flags` are
 // the launch-option flags to append to the app's command, `resume` the id of a
 // saved conversation to go on with, and `remote` marks a session that can also
-// be steered from another device. Returns the session name, or null when the
-// folder cannot be opened.
+// be steered from another device. `shell` starts a plain bash in the folder
+// instead of the app's command (the "Open the terminal" button of the Session
+// ended section). Returns the session name, or null when the folder cannot be
+// opened.
 //
 // The page needs to know which conversation a running session writes, so it
 // lists it once. A resumed one is known. A fresh one is known when the app can
 // be told the id to use (sessions.new_id_flag in app.yml). Other apps are
 // matched by the file they hold open (see openFiles).
-function startSession(rel, { flags = "", resume = "", remote = false } = {}) {
+function startSession(rel, { flags = "", resume = "", remote = false, shell = false } = {}) {
   const folder = resolveFolder(rel);
   if (!folder) return null;
   const name = newSessionName(rel);
   const sessions = (loadDeclaration() || {}).sessions || {};
   let conversation = resume;
   let args_ = "";
-  if (resume) {
+  if (shell) {
+    // A shell is not a conversation: it takes no resume id and no launch flags.
+    conversation = "";
+  } else if (resume) {
     args_ = `${sessions.resume_flag || "--resume"} ${resume}`;
   } else if (sessions.new_id_flag) {
     conversation = crypto.randomUUID();
@@ -101,7 +106,8 @@ function startSession(rel, { flags = "", resume = "", remote = false } = {}) {
   const args = [...TMUX, "new-session", "-d", "-s", name, "-c", folder.dir, "-e", `MOOSE_FOLDER=${rel}`];
   // Only pass an env var when it has a value: tmux rejects an empty one, and a
   // missing var is the same as empty to session.sh.
-  if (flags) args.push("-e", `MOOSE_LAUNCH_FLAGS=${flags}`);
+  if (shell) args.push("-e", "MOOSE_TERMINAL_SHELL=1");
+  if (flags && !shell) args.push("-e", `MOOSE_LAUNCH_FLAGS=${flags}`);
   if (args_) args.push("-e", `MOOSE_RESUME_ARGS=${args_}`);
   args.push("/opt/moose-terminal/session.sh");
   spawnSync("tmux", args, { stdio: "inherit" });
@@ -110,18 +116,20 @@ function startSession(rel, { flags = "", resume = "", remote = false } = {}) {
   set("@moose_folder", rel);
   if (conversation) set("@moose_conversation", conversation);
   if (remote) set("@moose_remote", "1");
+  // The project page lists a shell as "Terminal", not as a new conversation.
+  if (shell) set("@moose_shell", "1");
   return name;
 }
 
 // The running sessions, newest first. The folder is the last field, since it is
 // the only one that can hold the "|" that separates them.
 function runningSessions() {
-  const format = "#{session_name}|#{session_created}|#{pane_pid}|#{@moose_conversation}|#{@moose_remote}|#{@moose_folder}";
+  const format = "#{session_name}|#{session_created}|#{pane_pid}|#{@moose_conversation}|#{@moose_remote}|#{@moose_shell}|#{@moose_folder}";
   const r = spawnSync("tmux", [...TMUX, "list-sessions", "-F", format], { encoding: "utf8" });
   if (r.status !== 0) return []; // no tmux server yet
   return r.stdout.split("\n").filter(Boolean).map((line) => {
-    const [name, created, pid, conversation, remote, ...rest] = line.split("|");
-    return { name, started: Number(created) * 1000, pid: Number(pid), conversation, remote: remote === "1", rel: rest.join("|") };
+    const [name, created, pid, conversation, remote, shell, ...rest] = line.split("|");
+    return { name, started: Number(created) * 1000, pid: Number(pid), conversation, remote: remote === "1", shell: shell === "1", rel: rest.join("|") };
   }).filter((s) => SESSION_NAME.test(s.name)).sort((a, b) => b.started - a.started);
 }
 
@@ -159,6 +167,12 @@ function openFiles(pid) {
     }
   }
   return files;
+}
+
+// True while the tmux session exists. attach.js asks it after tmux returns, to
+// tell a session that ended from a client that only detached or lost its network.
+function sessionExists(name) {
+  return spawnSync("tmux", [...TMUX, "has-session", "-t", `=${name}`], { stdio: "ignore" }).status === 0;
 }
 
 // Attach to a running session by name. Returns the tmux exit status.
@@ -213,4 +227,4 @@ function addProject(rel) {
   fs.renameSync(tmp, path.join(dir, "projects.json"));
 }
 
-module.exports = { SESSION_NAME, runningSessions, openFiles, MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, attachTo, readRecent, markUsed, readProjects, addProject };
+module.exports = { SESSION_NAME, runningSessions, openFiles, MOOSE, PROJECTS, EXTRA, isDir, resolveFolder, loadDeclaration, startSession, sessionExists, attachTo, readRecent, markUsed, readProjects, addProject };
