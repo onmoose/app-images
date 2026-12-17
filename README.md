@@ -64,6 +64,86 @@ cosign verify ghcr.io/onmoose/<image>@<digest> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## app.yml
+
+A terminal app image tells the base what its CLI can do in a file at `/opt/moose-terminal/app.yml`. At start, `start.sh` turns it into JSON (`load-declaration.py`) for the page server. Every key is optional. With no file, or a file that does not parse (the start log says so), the page has no login card and no launch options, and a project panel only has its sessions. The probe checks the file in the [checks above](#checks-for-terminal-apps). The files this page reads are in `images/moose-terminal/src/`.
+
+An example, from `images/claude-code/app.yml`:
+
+```yaml
+auth:
+  status: ["claude", "auth", "status"]
+  login:  ["claude", "auth", "login"]
+  logout: ["claude", "auth", "logout"]
+sessions:
+  dir: ".claude/projects/{folder}"
+  resume_flag: "--resume"
+  new_id_flag: "--session-id"
+launch_options:
+  - id: remote_control
+    label: "Steer from your other devices"
+    flag: "--remote-control"
+    remote: true
+    prepare: ["python3", "/opt/moose-terminal/claude-setup.py", "trust"]
+    requires_auth: claude.ai
+```
+
+Every command is a list (an argv array), not a string. To use a pipe or `;`, run `["sh", "-c", "..."]`.
+
+**auth.** The login card shows only when `auth.status` is set.
+
+| Key | What the base does |
+| --- | --- |
+| `auth.status` | Run each time the page loads and on every `/status` poll, with a 10 second limit. Exit 0 means logged in. The `authMethod` field of its JSON output names the method (`claude.ai`, `chatgpt`, `api_key`, ...). Output that is not JSON gives the method `unknown`. A non-zero exit, a timeout or a crash gives "Not logged in" and the method `none`. The page shows "Logged in with <method>", "Using an API key" for `api_key`, or "Not logged in". |
+| `auth.login` | Run by "Get login URL" in a pseudo-terminal (a fake terminal, `login.py`), because many CLIs print their login URL only when a terminal is attached. The page shows the first `https://` URL in the output, and a one-time code if the output has one (like `ABCD-1234`). With a code, the user enters it in the browser. Without one, the browser shows a code after sign-in, and the page shows a field to paste it into. The pasted code is typed at the command's prompt. The login stops after 10 minutes. `MOOSE_LOGIN_PROMPT` (a regex) and `MOOSE_LOGIN_REPLY`, set in the image's environment, make the base type one reply when the output matches, for a CLI that waits for a key before it prints the URL. |
+| `auth.logout` | Run by "Disconnect", with a 15 second limit. Without it the page has no Disconnect button. |
+
+"Get login URL" shows when the user is not connected, and "Disconnect" when they are. Connected means logged in with a method other than `api_key`, so a user with an API key can still switch to the account login.
+
+**sessions.** These keys decide how the page lists the saved conversations of a project and goes on with one. A saved conversation id must be a UUID, or the page cannot open it.
+
+| Key | What the base does |
+| --- | --- |
+| `sessions.dir` | A folder under `HOME` with one `<id>.jsonl` file per conversation. `{folder}` is the project's absolute path with every character that is not a letter or digit replaced by `-` (Claude Code's own encoding). The name is the first user message (up to 80 characters), and the start is the first `timestamp` in the file. |
+| `sessions.list` | A command for a layout that is not flat. It runs with a 15 second limit and gets `MOOSE_PROJECT_DIR` (the project's absolute path) and `MOOSE_PROJECT_REL` (for example `projects/app`) as environment variables. It prints a JSON array on stdout, `[{"id": "...", "name": "...", "started": 1760000000000, "file": "..."}]`, and exits 0. `started` is epoch milliseconds. `file` is optional: the absolute path of the transcript. Any other exit, or output that is not an array, gives an empty list. It is used instead of `sessions.dir`. |
+| `sessions.resume_flag` | How a saved conversation is opened: the base appends `<resume_flag> <id>` to the command. The default is `--resume`. It can also be a subcommand, like `resume` for Codex. |
+| `sessions.new_id_flag` | When set, a new session starts with `<new_id_flag> <uuid>`, with a UUID the base picks. The page then knows which saved conversation the running session writes, and lists it once. |
+| `sessions.match_start` | `true` for an app that cannot be given an id and does not keep the transcript file open. A new session takes the conversation whose `started` is up to 15 seconds after the session began. |
+
+Without `new_id_flag` and `match_start`, a running session is matched to its conversation by the transcript file it holds open (this needs `file`, or `sessions.dir`).
+
+**launch_options.** Each entry is a toggle in the "New session" form of a project panel.
+
+| Key | What the base does |
+| --- | --- |
+| `id` | What the page sends when the toggle is on. The page never sends a flag: the base looks the id up in this file. |
+| `label` | The text next to the toggle. |
+| `flag` | Appended to the CLI command when the toggle is on. A flag that starts with `--moose-` is ours, read by a wrapper script (`codex-session.sh`), not by the CLI. |
+| `requires_auth` | The toggle shows only when this equals the method from `auth.status`. With no value it always shows. A start that asks for an option that is not available fails with an error, so it never looks as if it worked. |
+| `remote` | `true` marks a session that is steered from another device. The page starts it in the background, with no new tab, and shows the `code` and `message` that `prepare` printed. The session gets a "Remote" label in the list. |
+| `prepare` | A command run in the project folder before the session starts, with a 320 second limit. It prints JSON on stdout: `{"code": "...", "message": "..."}` for what to show, or `{"error": "..."}` to stop the start. A failing exit with no `error` shows "Could not get the session ready." |
+
+Every toggle is off by default. With no launch options, "New session" is one plain button.
+
+**What a session gets.** The base starts every session in tmux (so it survives a closed tab) with `session.sh`, in the project folder. The environment:
+
+| Variable | Set by | Meaning |
+| --- | --- | --- |
+| `MOOSE_TERMINAL_COMMAND` | the image (`ENV`) | The CLI to run, for example `claude`. With none, the session is a shell. |
+| `MOOSE_TERMINAL_NAME` | the image (`ENV`) | The app's name: the page title, the logo's `alt` text and the "Session ended" text. The default is `Terminal`. |
+| `MOOSE_FOLDER` | the base | The project's folder, for example `projects/app`. |
+| `MOOSE_RESUME_ARGS` | the base | `<resume_flag> <id>`, or `<new_id_flag> <uuid>` for a new session. Empty with neither. |
+| `MOOSE_LAUNCH_FLAGS` | the base | The `flag` of each toggle that is on, separated by spaces. |
+| `MOOSE_TERMINAL_SHELL` | the base | `1` for a session that runs a plain `bash` and ignores the command and flags (see Session ended below). |
+
+The command that runs is `$MOOSE_TERMINAL_COMMAND $MOOSE_RESUME_ARGS $MOOSE_LAUNCH_FLAGS`. When the CLI exits, the session ends. There is no shell after it.
+
+**The project page.** Top to bottom: the logo (see the logo paragraph at the top of this file) or the app name, the login card, one panel for each project, and "Add project". The page asks `/status` every 3 seconds (only when the app declares auth or launch options). `GET /status` returns `{"auth": {"loggedIn": bool, "method": "..."}, "login": null or {"state": "running|waiting|verifying|done|error", "url": "...", "code": "...", "output": "..."}}`. A project is a folder the user added with "Add project" or a folder the user gave the app in moose. A panel lists the running sessions first, then the saved ones, newest first. "Open terminal" starts a new session in that folder.
+
+**Session ended.** When the CLI exits, `attach.js` writes a hidden code (`ESC ] 7681 ; ended BEL`) and the terminal page shows "Session ended" with two buttons. "Close window" closes the tab (when the browser refuses, a note says to close it by hand). "Open the terminal" starts a session with `MOOSE_TERMINAL_SHELL=1`, a plain shell in the same folder, which the panel lists as "Terminal". A dropped network or a detach (Ctrl+B d) does not show this page.
+
+**start.d.** `start.sh` runs each `/opt/moose-terminal/start.d/*.sh` in name order before the page starts. A step that fails is logged and the page still starts. Claude Code uses a step to install its pinned version on the box (see `images/claude-code/start.d/claude-code.sh`).
+
 ## upstream.yml
 
 ```yaml
