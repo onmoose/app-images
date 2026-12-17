@@ -10,13 +10,18 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
+FROM ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
 COPY --from=packaging start.d/claude-code.sh /opt/moose-terminal/start.d/claude-code.sh
 # The landing page reads this at start: the auth and launch options above.
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+# The logo the landing page shows in place of the app name. It is the same icon
+# the moose catalog shows for Claude Code, so the app looks the same in the catalog and
+# on its page. The file is not changed. It is Anthropic's trademark, and we use it only to
+# name the app. moose is not affiliated with Anthropic.
+COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging claude-setup.py claude-session-hook.py /opt/moose-terminal/
 # Claude Code's machine-wide settings. They add one hook, next to the user's own:
 # it tells the landing page which conversation a session is on.

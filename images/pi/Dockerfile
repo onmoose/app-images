@@ -8,7 +8,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
+FROM ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5
 
 # fd: Pi's find tool asks for it, and without it Pi downloads fd from GitHub
 # into ~/.pi/agent/bin the first time a session runs one. Baking it keeps first
@@ -44,6 +44,11 @@ COPY --from=packaging start.d/pi.sh /opt/moose-terminal/start.d/pi.sh
 # The landing page reads app.yml at start: how to list and resume sessions. The
 # script walks Pi's session tree (the base runs it as `python3`).
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+# The logo the landing page shows in place of the app name. It is the same icon
+# the moose catalog shows for Pi, so the app looks the same in the catalog and
+# on its page. The file is not changed. It is the maker's trademark, and we use it only to
+# name the app. moose is not affiliated with the maker.
+COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging pi-sessions.py /opt/moose-terminal/
 
 # PI_SKIP_VERSION_CHECK: Pi's startup version check (one call to pi.dev) is off.

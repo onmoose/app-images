@@ -8,7 +8,7 @@
 #
 # The base is pinned by tag and digest like any base image. Renovate moves it
 # after a new moose-terminal is published.
-FROM ghcr.io/onmoose/moose-terminal:12@sha256:16bc99781ed9cf7da18fed255d74f3bbdfedced158a1c6c7272fe7bc653a80a6
+FROM ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5
 
 # The version upstream.yml pins (tools/build.py passes it).
 ARG VERSION
@@ -32,6 +32,11 @@ COPY --from=packaging start.d/grok.sh /opt/moose-terminal/start.d/grok.sh
 # above. The two scripts are small helpers of ours that wrap Grok's own files
 # and commands (the base runs them as `python3`).
 COPY --from=packaging app.yml /opt/moose-terminal/app.yml
+# The logo the landing page shows in place of the app name. It is the same icon
+# the moose catalog shows for Grok Build, so the app looks the same in the catalog and
+# on its page. The file is not changed. It is xAI's trademark, and we use it only to
+# name the app. moose is not affiliated with xAI.
+COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging grok-auth-status.py grok-sessions.py /opt/moose-terminal/
 
 # GROK_DISABLE_AUTOUPDATER: Grok's own updates are off. The version moves only
