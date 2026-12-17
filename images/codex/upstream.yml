@@ -8,7 +8,7 @@
 # Renovate follows the rust-v* release tags here.
 release: openai/codex
 version: rust-v0.177.3
-revision: 4
+revision: 5
 license: Apache-2.0
 probe:
   port: 7681

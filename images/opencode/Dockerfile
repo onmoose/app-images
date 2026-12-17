@@ -11,7 +11,7 @@
 # MIT, so the pinned binary lives in the image: a box does not download the CLI,
 # and the catalog version is the bytes on disk. This is the opposite of
 # images/claude-code, whose license allows running but not handing out copies.
-FROM ghcr.io/onmoose/moose-terminal:4@sha256:74633b3d68a165313756c6dc5b73a319d89f21911e2e62b1deb2ed82522044c7
+FROM ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5
 
 ARG VERSION
 # OpenCode 2.x is the npm package @opencode/cli (opencode-ai holds only 1.x).
