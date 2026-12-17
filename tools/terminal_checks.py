@@ -407,6 +407,10 @@ def check_end(box, words):
             return "FAIL", r["error"]
         shown = re.sub(r"\s+", " ", re.sub(r"\x1b(\[[0-9;?]*[A-Za-z]|\(B)", "", r["out"]))[-200:].strip()
         if mode == "detach":
+            # attach.js must have returned on its own. If it was killed at the time limit, the
+            # keys never detached it, and "no code" would prove nothing.
+            if not r["exited"]:
+                return "FAIL", f"Ctrl+B d did not detach attach.js within the time limit, so the detach case was not tested. Screen: {shown}"
             if r["gone"] or END_CODE in r["out"]:
                 return "FAIL", f"a plain detach must leave the session and write no end code (session gone: {r['gone']}, code: {END_CODE in r['out']})"
             box.ask({"op": "run", "argv": ["tmux", "-f", f"{BASE}/tmux.conf", "kill-session", "-t", f"={session}"]})
