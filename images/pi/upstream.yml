@@ -5,7 +5,7 @@
 # download the CLI at start. Pi is the npm package
 # @earendil-works/pi-coding-agent, so Renovate follows its releases here.
 npm: "@earendil-works/pi-coding-agent"
-version: 1.10.0
+version: 1.11.0
 revision: 4
 license: MIT
 probe:
