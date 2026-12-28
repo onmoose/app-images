@@ -6,7 +6,7 @@
 # @earendil-works/pi-coding-agent, so Renovate follows its releases here.
 npm: "@earendil-works/pi-coding-agent"
 version: 1.11.0
-revision: 4
+revision: 5
 license: MIT
 probe:
   port: 7681
@@ -17,3 +17,11 @@ probe:
   # waits for the line start.d/pi.sh prints once the pinned `pi --version` runs.
   log: "is installed"
   timeout: 120
+# The PI_CUSTOM_* variables of openai-provider.js, checked against a mock server on every build.
+provider_check:
+  env: PI_CUSTOM
+  api: chat
+  edit:
+    tool: edit
+    # A string, because the texts to swap are in a list.
+    arguments: '{"path": "{file}", "edits": [{"oldText": "{old}", "newText": "{new}"}]}'

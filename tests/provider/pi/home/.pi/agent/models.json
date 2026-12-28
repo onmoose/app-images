@@ -1,0 +1,12 @@
+{
+  // A config file of the user's own. The provider check compares it byte for byte after the run.
+  // "acme" sorts before "Antler", so Antler is first only when the app puts it there.
+  "providers": {
+    "acme": {
+      "baseUrl": "http://acme.invalid/v1",
+      "api": "openai-completions",
+      "apiKey": "probe-only-acme",
+      "models": [{ "id": "acme-1" }]
+    }
+  }
+}
