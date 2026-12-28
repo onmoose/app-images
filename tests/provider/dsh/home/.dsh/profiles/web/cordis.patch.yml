@@ -1,0 +1,14 @@
+# A config file of the user's own. The provider check compares it byte for byte after the run.
+- id: llm-pi-ai   # a comment that says "agent-default-model" sets no model
+  config:
+    providers:
+      mine:
+        displayName: "My own provider"
+        apiKeyEnv: PROBE_ONLY_MINE
+        api: openai-completions
+        baseURL: http://mine.invalid/v1
+        models:
+          - id: mine-1   # the last line of the provider, with odd   spaces
+
+- id: session-title
+  config: { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 }
