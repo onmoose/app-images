@@ -184,19 +184,20 @@ probe:
 
 ### The provider check
 
-Some terminal apps take an OpenAI-compatible provider from three variables: `<APP>_CUSTOM_BASE_URL`, `<APP>_CUSTOM_MODEL` and `<APP>_CUSTOM_API_KEY`. The image turns them into the app's own config at each start (see `images/opencode/custom-provider.js`). A model id that starts with `moose-` is Antler, moose's AI service, and shows as "Antler" with its size (`moose-medium` is "Medium"). Any other server shows as its host name.
+Some terminal apps take an extra model provider from three variables: `<APP>_CUSTOM_BASE_URL`, `<APP>_CUSTOM_MODEL` and `<APP>_CUSTOM_API_KEY`. The image turns them into the app's own config at each start (see `images/opencode/custom-provider.js`). A model id that starts with `moose-` is Antler, moose's AI service, and shows as "Antler" with its size (`moose-medium` is "Medium"). Any other server shows as its host name.
 
 A new app version can change its config format, and Renovate merges on a green build. So the probe also runs the app against a mock server (`tools/provider_mock.py`), once per identity in `as:`. An image declares it in `upstream.yml`, next to `probe:`:
 
 ```yaml
 provider_check:
   env: OPENCODE_CUSTOM           # the start of the variable names: _BASE_URL, _MODEL and _API_KEY are added
-  api: chat                      # the API the app calls: a name from APIS in tools/provider_mock.py
+  api: chat                      # the API the app calls: chat, responses or messages (APIS in tools/provider_mock.py)
   edit:                          # the tool call the mock sends when it is asked for a file edit
     tool: edit                   # the app's own tool, and its arguments (an object, or a string)
     arguments: { path: "{file}", oldString: "{old}", newString: "{new}" }
   not_first: "why"               # optional: the app's order cannot be set. Without it, our model must be listed first
-  needs_internet: "why"          # optional: the app cannot start with no internet. Without it, the network has no way out
+  needs_internet: "why"          # optional: the app downloads something at start. It has internet until its probe.log line, never after
+  no_key_token: "no-key"         # optional: the app cannot send a request with no key, so with an empty key it sends this one
 ```
 
 **An image that reads these variables must have the block.** `build.py` refuses the image when a file in its folder names one of them and the block, the driver or the config file is missing. So the variable names must keep the form above.

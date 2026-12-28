@@ -1,4 +1,4 @@
-"""The check for images that take an OpenAI-compatible provider from their environment.
+"""The check for images that take an extra model provider from their environment.
 
 Such an image reads <PREFIX>_CUSTOM_BASE_URL, _CUSTOM_MODEL and _CUSTOM_API_KEY and writes config for
 its app. Renovate merges a new app version on a green build, and the normal probe sets none of these.
@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 # Any of these names in an image folder means the image has the feature.
 FEATURE = re.compile(rb"_CUSTOM_(?:BASE_URL|MODEL|API_KEY)\b")
-KEYS = {"env", "api", "edit", "not_first", "needs_internet"}
+KEYS = {"env", "api", "edit", "not_first", "needs_internet", "no_key_token"}
 ANTLER_HOST, OTHER_HOST = "antler.probe", "llm.example.com"
 ANSWER = "PROBE-ANSWER-7431"
 MARKER = "PROBE-EDIT"
@@ -97,9 +97,11 @@ def problem(name, spec):
     edit = block.get("edit")
     if not isinstance(edit, dict) or not isinstance(edit.get("tool"), str) or not isinstance(edit.get("arguments"), (dict, str)):
         return "provider_check.edit needs tool: and arguments:"
-    for key in ("not_first", "needs_internet"):
+    for key in ("not_first", "needs_internet", "no_key_token"):
         if key in block and not (isinstance(block[key], str) and block[key].strip()):
-            return f"provider_check.{key} must say why"
+            return f"provider_check.{key} must be a text"
+    if "needs_internet" in block and not (spec.get("probe") or {}).get("log"):
+        return "provider_check.needs_internet needs probe.log: the check cuts the internet off at that line"
     if not os.path.isfile(os.path.join(ROOT, "tests", "provider", name, "driver.py")):
         return f"provider_check: needs tests/provider/{name}/driver.py"
     if not fixtures(name):
@@ -123,8 +125,14 @@ def docker(*args, **kw):
 class App:
     """One container of the image under test, with the driver that speaks to the app inside it."""
 
-    def __init__(self, name, user, driver):
-        self.name, self.user, self.driver = name, user, driver
+    def __init__(self, name, user, driver, outside=None):
+        self.name, self.user, self.driver, self.outside = name, user, driver, outside
+
+    def cut_off(self):
+        """Take the container off the network with internet. The one with the mock server stays."""
+        if self.outside:
+            docker("network", "disconnect", self.outside, self.name, check=True)
+            self.outside = None
 
     def exec(self, argv, stdin=None, timeout=60):
         return docker("exec", "-i", "--user", self.user, self.name, *argv, input=stdin, timeout=timeout)
@@ -149,6 +157,7 @@ class App:
             if docker("inspect", "-f", "{{.State.Running}}", self.name).stdout.strip() != b"true":
                 return {"error": "the container exited"}
             if not want_log or want_log.encode() in self.logs():
+                self.cut_off()
                 answer = self.ask(op="list")
                 if "error" not in answer:
                     return answer
@@ -214,6 +223,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
     """All three containers for one identity. Returns (passed, lines)."""
     user = "0:0" if identity == "root" else sandbox.nonroot
     network = f"provider-net-{os.getpid()}-{identity}"
+    outside = f"provider-out-{os.getpid()}-{identity}" if "needs_internet" in block else None
     mock = f"provider-mock-{os.getpid()}-{identity}"
     key = "probe-only-" + hashlib.sha256(network.encode()).hexdigest()[:24]
     port = provider_mock.PORT
@@ -230,6 +240,8 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         name = f"provider-{os.getpid()}-{identity}-{scenario}"
         names.append(name)
         cmd = sandbox.args(name, user, probe, network, projects=True)
+        if outside:
+            cmd += ["--network", outside]
         for k, v in env.items():
             cmd += ["-e", f"{prefix}_{k}={v}"]
         # A tmpfs is empty until the container runs, so a short script writes the user's files first
@@ -241,7 +253,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         r = subprocess.run(cmd + ["--entrypoint", "/bin/sh", ref, "-ec", script + 'exec "$@"', "sh", *argv], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"docker run failed: {r.stderr.strip()[-300:]}")
-        return App(name, user, driver)
+        return App(name, user, driver, outside)
 
     def antler():
         since = time.time()
@@ -272,7 +284,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
             return app, [got["error"]]
         bad = expect_provider(got, OTHER_HOST, "org/probe-model", block)
         if not bad:
-            bad = expect_prompt(app, "Say hello.") + expect_requests(mock, OTHER_HOST, path, "org/probe-model", None)
+            bad = expect_prompt(app, "Say hello.") + expect_requests(mock, OTHER_HOST, path, "org/probe-model", f"Bearer {block['no_key_token']}" if "no_key_token" in block else None)
         return app, bad
 
     def none():
@@ -287,8 +299,10 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
     lines, passed = [], True
     try:
         # --internal: no way out. A model call that misses the mock fails instead of reaching a real service.
-        inside = [] if "needs_internet" in block else ["--internal"]
-        docker("network", "create", *inside, network, check=True)
+        # An app that downloads something at start is also on a second network, until its probe.log line.
+        docker("network", "create", "--internal", network, check=True)
+        if outside:
+            docker("network", "create", outside, check=True)
         conf = {"answer": ANSWER, "marker": MARKER, "edit": {"tool": block["edit"]["tool"], "arguments": fill(block["edit"]["arguments"])}}
         docker("run", "-d", "--name", mock, "--network", network, "--network-alias", ANTLER_HOST, "--network-alias", OTHER_HOST,
                "--entrypoint", "python3", ref, "-c", mock_source, json.dumps(conf), check=True)
@@ -311,5 +325,6 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
     finally:
         for n in names:
             docker("rm", "-f", n)
-        docker("network", "rm", network)
+        for n in filter(None, (network, outside)):
+            docker("network", "rm", n)
     return passed, lines
