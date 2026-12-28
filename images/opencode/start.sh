@@ -40,6 +40,17 @@ OPENCODE_PASSWORD=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n')
 export OPENCODE_PASSWORD
 unset OPENCODE_SERVER_PASSWORD
 
+# An OpenAI-compatible provider from OPENCODE_CUSTOM_BASE_URL, _MODEL and
+# _API_KEY (see custom-provider.js). The file is made again at each start, so a
+# changed or cleared value leaves nothing behind. A failure here must not keep
+# the app from starting.
+custom_config=/tmp/moose-opencode-provider.json
+rm -f "$custom_config"
+node /opt/opencode/custom-provider.js "$custom_config" || echo "warning: the custom provider could not be set up" >&2
+if [ -s "$custom_config" ]; then
+  export OPENCODE_CONFIG="$custom_config"
+fi
+
 pids=()
 stop() {
   kill "${pids[@]}" 2>/dev/null || true
