@@ -102,10 +102,10 @@ def wanted(user):
 def forget_old(user, ours):
     """Drop a saved default that names a provider or model we no longer give.
 
-    Codex saves a pick from its own menus as a top level `model` or
-    `model_provider` line. Codex does not start with a provider it does not know,
-    and another server refuses the old model. Only that line goes, and only when
-    it holds a value we gave before. The rest of the file stays byte for byte.
+    Codex saves a pick from its own menus as top level `model` or
+    `model_provider` lines. Codex does not start with a provider it does not know,
+    and another server refuses the old model. Only those lines go, and only when
+    they hold a value we gave before. The rest of the file stays byte for byte.
     """
     given = read_json(GIVEN)
     current = {"model_provider": ours and ours[0], "model": ours and ours[2]}
@@ -113,6 +113,8 @@ def forget_old(user, ours):
     drop = {k for k in old if user.get(k) in old[k] and user.get(k) != current[k]}
     if user.get("model_provider") in (user.get("model_providers") or {}):
         drop.clear()  # a provider of the user's own, so the model is theirs too
+    if "model" in drop and user.get("model_reasoning_effort") == "none":
+        drop.add("model_reasoning_effort")  # Codex saves it in the same step, and our model has only "none"
     if drop:
         with open(USER_CONFIG, encoding="utf-8", newline="") as f:
             lines = f.read().splitlines(keepends=True)
@@ -158,6 +160,9 @@ def write_files(user, ours):
     # With env_key set and the variable empty, Codex refuses to send anything.
     if value("CODEX_CUSTOM_API_KEY"):
         lines.append('env_key = "CODEX_CUSTOM_API_KEY"')
+    # Codex saves the shell's environment in ~/.codex/shell_snapshots, and passes it
+    # to every command the agent runs. The key does not belong in either.
+    lines += ["", "[shell_environment_policy.filters]", '"CODEX_CUSTOM_API_KEY" = "exclude"']
     with open(INSTRUCTIONS, encoding="utf-8") as f:
         instructions = f.read()
     # Codex's documented shape for a model it does not know. The instructions are
@@ -225,16 +230,21 @@ def session(args):
         write_files(user, ours)
     old = thread_provider(args)
     known = BUILT_IN | set(user.get("model_providers") or {})
-    if ours and (old == ours[0] or (old and old not in known)):
-        # A thread keeps its provider and model. Both may have changed since.
-        return ["-c", f"model_provider={json.dumps(ours[0])}", "-c", f"model={json.dumps(ours[2])}",
-                "-c", f"model_catalog_json={json.dumps(CATALOG)}"]
-    if old and old not in known:
-        return ["-c", 'model_provider="openai"']
-    if ours and old and is_default(user, ours) and os.path.exists(OPENAI_CATALOG):
-        # A thread on OpenAI or on a provider of the user's stays there.
-        return ["-c", f"model_catalog_json={json.dumps(OPENAI_CATALOG)}"]
-    if ours and not old and user.get("model_provider") == ours[0] and user.get("model") not in (None, ours[2]):
+    if old and old not in known and not (ours and old == ours[0]):
+        # A provider we gave before. With none named here, Codex stops with an error. With one, it
+        # shows the old chat, says that its provider is gone, and offers to go on in a new chat.
+        return ["-c", f"model_provider={json.dumps(ours[0] if ours else 'openai')}"]
+    if not ours:
+        return []
+    if old == ours[0]:
+        # A thread keeps its provider and its model, and the model may have changed since.
+        return ["-c", f"model={json.dumps(ours[2])}"]
+    if old:
+        # A thread on OpenAI or on a provider of the user's stays there, so it needs the models of that side.
+        if is_default(user, ours) and os.path.exists(OPENAI_CATALOG):
+            return ["-c", f"model_catalog_json={json.dumps(OPENAI_CATALOG)}"]
+        return []
+    if user.get("model_provider") == ours[0] and user.get("model") not in (None, ours[2]):
         # The user switched to ours inside Codex, and still has a model of another provider saved.
         return ["-c", f"model={json.dumps(ours[2])}"]
     return []
