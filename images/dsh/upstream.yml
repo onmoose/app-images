@@ -6,7 +6,7 @@
 # and API call needs the launch token that the process prints at start.
 npm: "@deepseek-ai/dsh"
 version: 0.2.2-rc.5
-revision: 2
+revision: 3
 license: MIT
 probe:
   port: 3080
@@ -20,3 +20,20 @@ probe:
   # A first start writes the profile under $DSH_HOME and builds the frontend
   # index; the figure is the measured first start on the curation box.
   timeout: 180
+# The DSH_CUSTOM_* variables of custom-provider.mjs, checked against a mock server on every build.
+provider_check:
+  env: DSH_CUSTOM
+  api: chat
+  edit:
+    tool: edit
+    arguments: { file_path: "{file}", old_string: "{old}", new_string: "{new}" }
+  # The page puts DeepSeek's own providers first (see driver.js). Ours comes after the user's other
+  # providers, because it is one block at the end of that entry (see `add` in custom-provider.mjs).
+  not_first: "the page puts DeepSeek's own providers first, and ours follows the user's others"
+  # dsh refuses to send a request with no key, so start.sh sets this one.
+  no_key_token: "no-key"
+  own_block:
+    file: .dsh/profiles/web/cordis.patch.yml
+    start: "# >>> added by moose, made again at each start >>>"
+    end: "# <<< added by moose <<<"
+    why: "an extra file is stronger than the user's and replaces whole entries, so it would hide their providers and lock the Models page"

@@ -56,7 +56,8 @@ RUN set -eux; \
     npm cache clean --force; \
     echo "dsh ${got}"
 
-COPY server.mjs start.sh /opt/moose/
+# custom-provider.mjs adds an OpenAI-compatible provider when moose sets one.
+COPY server.mjs start.sh custom-provider.mjs /opt/moose/
 RUN chmod 0755 /opt/moose/start.sh
 
 # HOME is the data bind: $DSH_HOME defaults to /moose/.dsh, and the profile,
