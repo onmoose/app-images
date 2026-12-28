@@ -6,7 +6,7 @@
 # npm package @xai-official/grok, so Renovate follows its releases here.
 npm: "@xai-official/grok"
 version: 1.0.112
-revision: 6
+revision: 7
 license: Apache-2.0
 probe:
   port: 7681
@@ -17,3 +17,13 @@ probe:
   # waits for the line start.d/grok.sh prints once `grok --version` runs.
   log: "grok is installed"
   timeout: 120
+# The GROK_BUILD_CUSTOM_* variables of openai-provider.py, checked against a mock server on every build.
+provider_check:
+  env: GROK_BUILD_CUSTOM
+  api: chat
+  edit:
+    tool: search_replace
+    arguments: { file_path: "{file}", old_string: "{old}", new_string: "{new}" }
+  # Grok Build lists its own models first, then the ones from config (`resolve_model_list` in
+  # crates/codegen/xai-grok-shell/src/agent/config.rs upstream). No config key changes that.
+  not_first: "Grok Build puts its own models before the ones from config"
