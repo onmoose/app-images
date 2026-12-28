@@ -51,13 +51,20 @@ COPY --from=packaging app.yml /opt/moose-terminal/app.yml
 COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging pi-sessions.py /opt/moose-terminal/
 
+# An OpenAI-compatible provider that moose sets with variables. openai-provider.js
+# is an extension that registers it, and the wrapper is a `pi` in front of the
+# real one that loads it. start.d/provider.sh checks it at each start. See the files.
+COPY --from=packaging openai-provider.js /opt/moose-terminal/
+COPY --from=packaging start.d/provider.sh /opt/moose-terminal/start.d/provider.sh
+COPY --from=packaging --chmod=0755 pi-wrapper.sh /opt/moose-terminal/bin/pi
+
 # PI_SKIP_VERSION_CHECK: Pi's startup version check (one call to pi.dev) is off.
 # The version moves only with a new image, so a "new version" notice would only
 # ever be wrong. The model catalog refresh is left on: it is data the app needs,
 # not a notice. MOOSE_TERMINAL_COMMAND: what a new session in a folder starts.
 # /opt/pi/bin holds the `pi` link and is root-owned under /opt, so `pi update`
 # fails safe (the runtime user has no write access to it).
-ENV PATH=/opt/pi/bin:$PATH \
+ENV PATH=/opt/moose-terminal/bin:/opt/pi/bin:$PATH \
     PI_SKIP_VERSION_CHECK=1 \
     MOOSE_TERMINAL_COMMAND=pi \
     MOOSE_TERMINAL_NAME=Pi
