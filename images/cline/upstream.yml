@@ -1,0 +1,19 @@
+# Cline, an open-source AI coding agent CLI, as a moose terminal app on the
+# moose-terminal base. Upstream publishes no image to run it as a web app.
+#
+# Apache-2.0, so the pinned package is installed into the image: a box does not
+# download the CLI at start. Cline is the npm package cline (the CLI lives in
+# apps/cli of github.com/cline/cline), so Renovate follows its releases here.
+npm: cline
+version: 3.0.77
+revision: 1
+license: Apache-2.0
+probe:
+  port: 7681
+  path: /
+  tmpfs: [/tmp]
+  data: [/home/moose]
+  # The base's page answers even when the CLI is missing, so the probe also
+  # waits for the line start.d/cline.sh prints once the pinned `cline --version` runs.
+  log: "is installed"
+  timeout: 120
