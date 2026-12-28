@@ -27,7 +27,7 @@ const baseURL = value('OPENCODE_CUSTOM_BASE_URL').replace(/\/+$/, '');
 const model = value('OPENCODE_CUSTOM_MODEL');
 
 if (!baseURL || !model) {
-  if (baseURL || model) console.log('custom provider: off, it needs both a base URL and a model');
+  if (baseURL || model) console.log('OpenAI-compatible provider: off, it needs both a base URL and a model');
   process.exit(0);
 }
 
@@ -61,18 +61,37 @@ function userHasModel() {
   });
 }
 
+// The names the page shows. A model id that starts with "moose-" is Antler,
+// moose's AI service, and the rest of the id is the size: moose-medium is
+// "Medium". The id decides and not the address, since Antler can be reached at
+// more than one. Any other server is named by its host. An address with no
+// scheme has no host for URL, so take the part before the first slash.
+function names() {
+  const size = /^moose-(.+)$/.exec(model)?.[1];
+  if (size) {
+    const words = size.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1));
+    return { provider: 'Antler', model: words.join(' ') || model };
+  }
+  let host = '';
+  try {
+    host = new URL(baseURL).hostname;
+  } catch {}
+  return { provider: host || baseURL.replace(/^[a-z]+:\/\//i, '').split('/')[0], model };
+}
+
 // The model's id in OpenCode is always "default", and modelID is the real one.
 // A session remembers the id, so an old session still works after the model
 // changes. The page shows `name`.
 const provider = 'moose-custom';
+const name = names();
 const config = {
   providers: {
     [provider]: {
-      name: 'Custom provider',
+      name: name.provider,
       env: ['OPENCODE_CUSTOM_API_KEY'],
       package: '@opencode/ai/providers/openai-compatible',
       settings: { baseURL },
-      models: { default: { modelID: model, name: model } },
+      models: { default: { modelID: model, name: name.model } },
     },
   },
 };
@@ -80,4 +99,4 @@ const isDefault = !userHasModel();
 if (isDefault) config.model = `${provider}/default`;
 
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
-console.log(`custom provider: on${isDefault ? ', and the default model' : ', the default model is left to your own config'}`);
+console.log(`OpenAI-compatible provider: on${isDefault ? ', and the default model' : ', the default model is left to your own config'}`);

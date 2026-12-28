@@ -1,0 +1,12 @@
+{
+  // A config file of the user's own. The provider check compares it byte for byte after the run.
+  "username": "probe-user", /* a comment that says "model": "x/y" sets no model */
+  "providers": {
+    "mine": {
+      "name": "My own provider",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://mine.invalid/v1", "apiKey": "probe-only-mine" },
+      "models": { "mine-1": {}, },
+    },
+  },
+}

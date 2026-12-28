@@ -182,6 +182,46 @@ probe:
 
 `probe.expect` checks that a page holds a feature, not just that it answers. Each entry fetches `path` from the same port and fails when the body lacks `contains`. `moose-terminal` uses it to hold the ttyd client that handles OSC 52, the escape a program uses to put text on the browser clipboard. The base builds that client from upstream's source and patches one check in it, because tmux sends an empty selection and the client only wrote for `c`.
 
+### The provider check
+
+Some terminal apps take an OpenAI-compatible provider from three variables: `<APP>_CUSTOM_BASE_URL`, `<APP>_CUSTOM_MODEL` and `<APP>_CUSTOM_API_KEY`. The image turns them into the app's own config at each start (see `images/opencode/custom-provider.js`). A model id that starts with `moose-` is Antler, moose's AI service, and shows as "Antler" with its size (`moose-medium` is "Medium"). Any other server shows as its host name.
+
+A new app version can change its config format, and Renovate merges on a green build. So the probe also runs the app against a mock server (`tools/provider_mock.py`), once per identity in `as:`. An image declares it in `upstream.yml`, next to `probe:`:
+
+```yaml
+provider_check:
+  env: OPENCODE_CUSTOM           # the start of the variable names: _BASE_URL, _MODEL and _API_KEY are added
+  api: chat                      # the API the app calls: a name from APIS in tools/provider_mock.py
+  edit:                          # the tool call the mock sends when it is asked for a file edit
+    tool: edit                   # the app's own tool, and its arguments (an object, or a string)
+    arguments: { path: "{file}", oldString: "{old}", newString: "{new}" }
+  not_first: "why"               # optional: the app's order cannot be set. Without it, our model must be listed first
+  needs_internet: "why"          # optional: the app cannot start with no internet. Without it, the network has no way out
+```
+
+**An image that reads these variables must have the block.** `build.py` refuses the image when a file in its folder names one of them and the block, the driver or the config file is missing. So the variable names must keep the form above.
+
+Three containers run at the same time under the probe's sandbox:
+
+| Container | Values | What must hold |
+| --- | --- | --- |
+| `antler` | `moose-medium` and a fake key, with a config file of the user's own | The app lists Antler / Medium, first and as the default. A prompt and a file edit work. Every request has the right path, model and key. The user's file is the same byte for byte. The key is in no file written since the start, and not in the log |
+| `other` | another server, and an empty key | The host is the provider's name, it is the default, a prompt works, and no key is sent |
+| `none` | none | The app starts and lists no provider of ours |
+
+`tests/provider/<image>/` holds the two files it needs. A change there rebuilds and probes that image, with no `revision:` bump.
+
+- `home/`: the user's own config, copied into `HOME` before the app starts. Give it a comment and a provider of the user's own, and no default model.
+- `driver.py`: speaks to the app from inside the container. It runs with `python3 -c`, gets one JSON object as its argument, and prints one:
+
+| Request | Answer |
+| --- | --- |
+| `{"op": "list"}` | `{"models": [{"provider": "Antler", "model": "Medium"}, ...], "default": {"provider": ..., "model": ...}}`: the names a user sees, in the order a user sees |
+| `{"op": "prompt", "text": "..."}` | `{"text": "..."}`: what the app answered. It runs in `/moose/projects`, with the default model and every tool allowed |
+| any, when it fails or the app is not ready yet | `{"error": "..."}` |
+
+Ask the app itself, through its API or CLI. When neither gives the names, the order or the default, read its real screen (in tmux, for example) and say so at the top of the driver. Never read back the config our own script wrote: that proves nothing about the app.
+
 Keep `repo`, `ref_type`, `ref` and `commit` as the first four keys, in that order. Renovate finds them by that pattern. When `host:` is set, it must be the line right after `commit:`. When it is not set, `revision:` must be the line right after `commit:`. Renovate reads it to look up tags on that host, and skips the GitHub rules for that file.
 
 **A source on another git host.** Set `host:` and the build fetches `https://<host>/<repo>.git` instead of GitHub. It still fetches the one pinned commit and nothing else. The `io.onmoose.upstream.repo` label carries the real URL. Only hosts that let a client fetch a commit by its SHA over plain HTTPS work.

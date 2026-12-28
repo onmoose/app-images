@@ -32,6 +32,7 @@ import urllib.request
 
 import yaml
 
+import provider_check
 import terminal_checks
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -99,6 +100,9 @@ def load(name):
             die(f"{path}: every probe.expect entry needs path: and contains:")
     if "dockerfile" not in spec and not os.path.isfile(os.path.join(ROOT, "images", name, "Dockerfile")):
         die(f"{path}: no dockerfile: field and no Dockerfile in the folder")
+    problem = provider_check.problem(name, spec)
+    if problem:
+        die(f"{path}: {problem}")
     return spec
 
 
@@ -265,27 +269,37 @@ def base_revision(name, spec):
     return int(m.group(1)) if m else None
 
 
+class Sandbox:
+    """The `docker run` line of an app under moose's sandbox. The probe and the provider check share it."""
+    nonroot = NONROOT
+
+    @staticmethod
+    def args(name, user, probe, network=None, projects=False):
+        uid = user.split(":")[0]
+        cmd = ["docker", "run", "-d", "--name", name, "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges:true", "--user", user]
+        if network:
+            cmd += ["--network", network]
+        for k, v in (probe.get("env") or {}).items():
+            cmd += ["-e", f"{k}={v}"]
+        for path in probe.get("tmpfs") or []:
+            cmd += ["--tmpfs", f"{path}:mode=1777"]
+        # moose creates every data bind and chowns it to the runtime identity; a tmpfs owned by that uid stands in for it.
+        # Docker mounts a tmpfs noexec by default, but a data bind on a box is not, so `exec` keeps the two the same
+        # (a terminal app installs its CLI into the home and runs it from there).
+        for path in probe.get("data") or []:
+            cmd += ["--tmpfs", f"{path}:uid={uid},gid={uid},mode=0755,exec"]
+        if projects:
+            # moose binds /moose/projects for a terminal app and chowns it to the runtime identity. Without
+            # it the page has no place to make a project, so the terminal checks could not start a session.
+            cmd += ["--tmpfs", f"/moose/projects:uid={uid},gid={uid},mode=0755"]
+        return cmd
+
+
 def probe_one(ref, probe, identity, network=None, image=None, terminal=False, base=None):
-    uid = "0" if identity == "root" else NONROOT.split(":")[0]
     user = "0:0" if identity == "root" else NONROOT
     name = f"probe-{os.getpid()}-{identity}"
-    cmd = ["docker", "run", "-d", "--name", name, "--cap-drop", "ALL",
-           "--security-opt", "no-new-privileges:true", "--user", user]
-    if network:
-        cmd += ["--network", network]
-    for k, v in (probe.get("env") or {}).items():
-        cmd += ["-e", f"{k}={v}"]
-    for path in probe.get("tmpfs") or []:
-        cmd += ["--tmpfs", f"{path}:mode=1777"]
-    # moose creates every data bind and chowns it to the runtime identity; a tmpfs owned by that uid stands in for it.
-    # Docker mounts a tmpfs noexec by default, but a data bind on a box is not, so `exec` keeps the two the same
-    # (a terminal app installs its CLI into the home and runs it from there).
-    for path in probe.get("data") or []:
-        cmd += ["--tmpfs", f"{path}:uid={uid},gid={uid},mode=0755,exec"]
-    if terminal:
-        # moose binds /moose/projects for a terminal app and chowns it to the runtime identity. Without
-        # it the page has no place to make a project, so the terminal checks could not start a session.
-        cmd += ["--tmpfs", f"/moose/projects:uid={uid},gid={uid},mode=0755"]
+    cmd = Sandbox.args(name, user, probe, network, projects=terminal)
     port = probe.get("port")
     if port:
         cmd += ["-p", f"127.0.0.1::{port}"]
@@ -408,6 +422,12 @@ def probe(ref, spec, image=None):
             print(f"{mark} as {identity}: {why}")
             if not passed and identity in must:
                 ok = False
+        block = spec.get("provider_check")
+        for identity in must if block else []:
+            began = time.time()
+            passed, lines = provider_check.run_identity(image, block, p, identity, argv, Sandbox, ref)
+            print(f"--- provider check as {identity} ({time.time() - began:.0f} s) ---\n" + "\n".join(lines), flush=True)
+            ok = ok and passed
     finally:
         if services:
             stop_services(service_names, network)
