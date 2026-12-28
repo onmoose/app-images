@@ -36,6 +36,25 @@ MARKER = "PROBE-EDIT"
 OLD, NEW = "probe-before", "probe-after"
 FILE = "/moose/projects/probe-edit.txt"
 PROMPT_TIMEOUT = 90
+# Runs in the container: names every file that changed since argv[1] and holds the bytes on stdin.
+# It reads ctime, since a program can set an old mtime.
+FIND_KEY = """
+import os, stat, sys
+key, since = sys.stdin.buffer.read(), float(sys.argv[1])
+for folder, dirs, files in os.walk("/"):
+    if folder == "/":
+        dirs[:] = [d for d in dirs if d not in ("proc", "sys", "dev")]
+    for f in files:
+        path = os.path.join(folder, f)
+        try:
+            st = os.lstat(path)
+            if stat.S_ISREG(st.st_mode) and st.st_ctime >= since - 1:
+                with open(path, "rb") as fh:
+                    if key in fh.read():
+                        print(path)
+        except OSError:
+            pass
+"""
 
 
 def has_feature(name):
@@ -181,12 +200,11 @@ def expect_no_key(app, key, since):
     bad = []
     if key.encode() in app.logs():
         bad.append("the key is in the log")
-    # ctime, since a program can set an old mtime. The key goes in on stdin, so no process list holds it.
-    script = ("find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o -type f -newerct \"@$1\" -print0 2>/dev/null"
-              " | xargs -0 -r grep -laF -f /dev/fd/3 2>/dev/null; true")
-    r = app.exec(["bash", "-c", f"exec 3< <(cat); {{ {script}; }} </dev/null", "bash", str(int(since))], stdin=key.encode())
-    # grep reads the pattern file once per run, so one xargs batch is assumed. Say so if it is not.
-    found = r.stdout.decode("utf-8", "replace").split()
+    # The key goes in on stdin, so no process list holds it.
+    r = app.exec(["python3", "-c", FIND_KEY, str(since)], stdin=key.encode())
+    if r.returncode:
+        return bad + ["the search for the key failed: " + r.stderr.decode("utf-8", "replace").strip()[-200:]]
+    found = r.stdout.decode("utf-8", "replace").splitlines()
     if found:
         bad.append(f"the key is in a file: {', '.join(found[:5])}")
     return bad
@@ -232,12 +250,15 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         if "error" in got:
             return app, [got["error"]]
         bad = expect_provider(got, "Antler", "Medium", block)
-        bad += expect_prompt(app, "Say hello.")
-        bad += expect_prompt(app, f"{MARKER}: change {OLD} to {NEW} in {FILE}.")
-        have = app.exec(["cat", FILE]).stdout.decode("utf-8", "replace").strip()
-        if have != NEW:
-            bad.append(f"the edit did not reach the file, it holds {have[:80]!r}")
-        bad += expect_requests(mock, ANTLER_HOST, path, "moose-medium", f"Bearer {key}")
+        # A prompt goes to the default model. When that is not ours, a prompt proves nothing, and with
+        # no internet the app can retry for minutes. So a wrong default fails at once.
+        if not bad:
+            bad += expect_prompt(app, "Say hello.")
+            bad += expect_prompt(app, f"{MARKER}: change {OLD} to {NEW} in {FILE}.")
+            have = app.exec(["cat", FILE]).stdout.decode("utf-8", "replace").strip()
+            if have != NEW:
+                bad.append(f"the edit did not reach the file, it holds {have[:80]!r}")
+            bad += expect_requests(mock, ANTLER_HOST, path, "moose-medium", f"Bearer {key}")
         for rel, data in home.items():
             if app.exec(["sh", "-c", f'cat "$HOME/{rel}"']).stdout != data:
                 bad.append(f"the user's own {rel} changed")
@@ -249,7 +270,9 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         if "error" in got:
             return app, [got["error"]]
         bad = expect_provider(got, OTHER_HOST, "org/probe-model", block)
-        return app, bad + expect_prompt(app, "Say hello.") + expect_requests(mock, OTHER_HOST, path, "org/probe-model", None)
+        if not bad:
+            bad = expect_prompt(app, "Say hello.") + expect_requests(mock, OTHER_HOST, path, "org/probe-model", None)
+        return app, bad
 
     def none():
         app = start("none", {}, {})
