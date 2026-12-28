@@ -198,6 +198,11 @@ provider_check:
   not_first: "why"               # optional: the app's order cannot be set. Without it, our model must be listed first
   needs_internet: "why"          # optional: the app downloads something at start. It has internet until its probe.log line, never after
   no_key_token: "no-key"         # optional: the app cannot send a request with no key, so with an empty key it sends this one
+  own_block:                     # optional: the image must write into the user's own file (see below)
+    file: .app/config.yml        # the file, under HOME. It must be one of the files in home/
+    start: "# start of ours"     # a whole line that opens our block, and one that closes it
+    end: "# end of ours"
+    why: "why"                   # why no file of our own works
 ```
 
 **An image that reads these variables must have the block.** `build.py` refuses the image when a file in its folder names one of them and the block, the driver or the config file is missing. So the variable names must keep the form above.
@@ -210,16 +215,18 @@ Three containers run at the same time under the probe's sandbox:
 | `other` | another server, and an empty key | The host is the provider's name, it is the default, a prompt works, and no key is sent |
 | `none` | none | The app starts and lists no provider of ours |
 
-`tests/provider/<image>/` holds the two files it needs. A change there rebuilds and probes that image, with no `revision:` bump.
+`tests/provider/<image>/` holds the files it needs. A change there rebuilds and probes that image, with no `revision:` bump.
 
 - `home/`: the user's own config, copied into `HOME` before the app starts. Give it a comment and a provider of the user's own, and no default model.
-- `driver.py`: speaks to the app from inside the container. It runs with `python3 -c`, gets one JSON object as its argument, and prints one:
+- `driver.py` or `driver.js`: speaks to the app from inside the container. It runs with `python3 -c` or `node -e`, gets one JSON object as its argument (`sys.argv[1]`, `process.argv[1]`), and prints one. Use `driver.js` for an image with no `python3`. The search for the key then runs in Node too, and the mock server runs in our `moose-terminal` image (`MOCK_IMAGE` in `tools/provider_check.py`) next to the app:
 
 | Request | Answer |
 | --- | --- |
 | `{"op": "list"}` | `{"models": [{"provider": "Antler", "model": "Medium"}, ...], "default": {"provider": ..., "model": ...}}`: the names a user sees, in the order a user sees |
 | `{"op": "prompt", "text": "..."}` | `{"text": "..."}`: what the app answered. It runs in `/moose/projects`, with the default model and every tool allowed |
 | any, when it fails or the app is not ready yet | `{"error": "..."}` |
+
+**`own_block` is for an app whose only place for a provider is the user's own file.** Prefer a file, flag or variable of our own, which needs none of this. With it, the `antler` container's file must hold each marker line exactly once, and the file without the lines from `start` to `end` must be the user's file, byte for byte. Then a fourth container starts with no values on that same file: our block must be gone, and the file must be the user's again. An image without `own_block` keeps the plain rule: the file may not change at all.
 
 Ask the app itself, through its API or CLI. When neither gives the names, the order or the default, read its real screen (in tmux, for example) and say so at the top of the driver. Never read back the config our own script wrote: that proves nothing about the app.
 

@@ -184,6 +184,13 @@
       "datasourceTemplate": "docker"
     },
     {
+      "description": "The image that runs the mock server of the provider check for an image with no python3 (MOCK_IMAGE in tools/provider_check.py).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tools/provider_check\\.py$/"],
+      "matchStrings": ["MOCK_IMAGE = \"(?<depName>[^:\"]+):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""],
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "A tool our own Dockerfile downloads at a pinned version: a `# renovate: datasource=<name> depName=<name>` comment on the line right above its `ARG <NAME>_VERSION=<version>` line.",
       "customType": "regex",
       "managerFilePatterns": ["/^images/[^/]+/Dockerfile$/"],

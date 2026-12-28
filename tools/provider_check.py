@@ -13,6 +13,8 @@ Three containers run at the same time, on a network with no internet:
   antler   an Antler model and a key, with a config file of the user's own in place
   other    another server, and an empty key
   none     no values
+An image that has to write into the user's own config file declares own_block:. A fourth container,
+"cleared", then starts with no values on the file that the first one left.
 """
 import base64
 import concurrent.futures
@@ -29,7 +31,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 # Any of these names in an image folder means the image has the feature.
 FEATURE = re.compile(rb"_CUSTOM_(?:BASE_URL|MODEL|API_KEY)\b")
-KEYS = {"env", "api", "edit", "not_first", "needs_internet", "no_key_token"}
+KEYS = {"env", "api", "edit", "not_first", "needs_internet", "no_key_token", "own_block"}
+# The mock server is Python. It runs in the image under test, or here when that image has none
+# (its driver is then driver.js). Our own base image, which has python3 and is public.
+MOCK_IMAGE = "ghcr.io/onmoose/moose-terminal:13@sha256:1ab34ec6d8583a68465c195f13c845283fc3708b8fd12740aedfb3adf4f85ce5"
 ANTLER_HOST, OTHER_HOST = "antler.probe", "llm.example.com"
 ANSWER = "PROBE-ANSWER-7431"
 MARKER = "PROBE-EDIT"
@@ -55,6 +60,25 @@ for folder, dirs, files in os.walk("/"):
         except OSError:
             pass
 """
+# The same search for an image with no python3.
+FIND_KEY_JS = """
+const fs = require('fs'), path = require('path')
+const key = fs.readFileSync(0), since = Number(process.argv[1])
+const walk = (folder) => {
+  let entries = []
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }) } catch {}
+  for (const e of entries) {
+    const file = path.join(folder, e.name)
+    if (e.isDirectory()) { if (!['/proc', '/sys', '/dev'].includes(file)) walk(file); continue }
+    try {
+      if (e.isFile() && fs.lstatSync(file).ctimeMs / 1000 >= since - 1 && fs.readFileSync(file).includes(key)) console.log(file)
+    } catch {}
+  }
+}
+walk('/')
+"""
+# How each driver runs in the container, by its file name.
+DRIVERS = {"driver.py": ["python3", "-c"], "driver.js": ["node", "-e"]}
 
 
 def has_feature(name):
@@ -76,6 +100,22 @@ def fixtures(name):
             with open(path, "rb") as fh:
                 found[os.path.relpath(path, top)] = fh.read()
     return found
+
+
+def drivers(name):
+    return [d for d in DRIVERS if os.path.isfile(os.path.join(ROOT, "tests", "provider", name, d))]
+
+
+def without_block(data, own):
+    """The file with our block cut out, whole lines from the start marker to the end marker."""
+    lines = data.splitlines(keepends=True)
+    at = {k: [i for i, line in enumerate(lines) if line.strip() == own[k].encode()] for k in ("start", "end")}
+    for k, found in at.items():
+        if len(found) != 1:
+            raise ValueError(f"our {k} marker is there {len(found)} times, not once")
+    if at["end"][0] < at["start"][0]:
+        raise ValueError("our end marker is before our start marker")
+    return b"".join(lines[:at["start"][0]] + lines[at["end"][0] + 1:])
 
 
 def problem(name, spec):
@@ -102,10 +142,16 @@ def problem(name, spec):
             return f"provider_check.{key} must be a text"
     if "needs_internet" in block and not (spec.get("probe") or {}).get("log"):
         return "provider_check.needs_internet needs probe.log: the check cuts the internet off at that line"
-    if not os.path.isfile(os.path.join(ROOT, "tests", "provider", name, "driver.py")):
-        return f"provider_check: needs tests/provider/{name}/driver.py"
+    if len(drivers(name)) != 1:
+        return f"provider_check: needs one of {' or '.join(DRIVERS)} in tests/provider/{name}/"
     if not fixtures(name):
         return f"provider_check: needs a config file of the user's own in tests/provider/{name}/home/"
+    own = block.get("own_block")
+    if own is not None:
+        if not isinstance(own, dict) or set(own) != {"file", "start", "end", "why"} or not all(isinstance(v, str) and v.strip() == v != "" for v in own.values()):
+            return "provider_check.own_block takes file:, start:, end: and why:, each a text"
+        if own["start"] == own["end"] or own["file"] not in fixtures(name):
+            return f"provider_check.own_block needs two different markers, and a file: that is in tests/provider/{name}/home/"
     return None
 
 
@@ -125,8 +171,8 @@ def docker(*args, **kw):
 class App:
     """One container of the image under test, with the driver that speaks to the app inside it."""
 
-    def __init__(self, name, user, driver, outside=None):
-        self.name, self.user, self.driver, self.outside = name, user, driver, outside
+    def __init__(self, name, user, run, driver, outside=None):
+        self.name, self.user, self.run, self.driver, self.outside = name, user, run, driver, outside
 
     def cut_off(self):
         """Take the container off the network with internet. The one with the mock server stays."""
@@ -139,7 +185,7 @@ class App:
 
     def ask(self, timeout=60, **request):
         try:
-            r = self.exec(["python3", "-c", self.driver, json.dumps(request)], timeout=timeout)
+            r = self.exec([*self.run, self.driver, json.dumps(request)], timeout=timeout)
             return json.loads(r.stdout)
         except subprocess.TimeoutExpired:
             return {"error": f"the driver did not answer in {timeout} s"}
@@ -179,6 +225,12 @@ def expect_provider(got, provider, model, block):
     return bad
 
 
+def expect_none(got):
+    ours = [m for m in (got.get("models") or []) + [got.get("default") or {}]
+            if m.get("provider") in ("Antler", ANTLER_HOST, OTHER_HOST)]
+    return [f"the app lists a provider of ours with no values set: {ours[:2]}"] if ours else []
+
+
 def expect_prompt(app, text):
     got = app.ask(op="prompt", text=text, timeout=PROMPT_TIMEOUT)
     if "error" in got:
@@ -210,7 +262,7 @@ def expect_no_key(app, key, since):
     if key.encode() in app.logs():
         bad.append("the key is in the log")
     # The key goes in on stdin, so no process list holds it.
-    r = app.exec(["python3", "-c", FIND_KEY, str(since)], stdin=key.encode())
+    r = app.exec([*app.run, FIND_KEY if app.run[0] == "python3" else FIND_KEY_JS, str(since)], stdin=key.encode())
     if r.returncode:
         return bad + ["the search for the key failed: " + r.stderr.decode("utf-8", "replace").strip()[-200:]]
     found = r.stdout.decode("utf-8", "replace").splitlines()
@@ -229,7 +281,10 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
     port = provider_mock.PORT
     path = provider_mock.APIS[block["api"]][0]
     prefix = block["env"]
-    with open(os.path.join(ROOT, "tests", "provider", image, "driver.py"), encoding="utf-8") as f:
+    own = block.get("own_block")
+    kind = drivers(image)[0]
+    run = DRIVERS[kind]
+    with open(os.path.join(ROOT, "tests", "provider", image, kind), encoding="utf-8") as f:
         driver = f.read()
     with open(os.path.join(TOOLS, "provider_mock.py"), encoding="utf-8") as f:
         mock_source = f.read()
@@ -253,7 +308,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         r = subprocess.run(cmd + ["--entrypoint", "/bin/sh", ref, "-ec", script + 'exec "$@"', "sh", *argv], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"docker run failed: {r.stderr.strip()[-300:]}")
-        return App(name, user, driver, outside)
+        return App(name, user, run, driver, outside)
 
     def antler():
         since = time.time()
@@ -273,9 +328,30 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
                     bad.append(f"the edit did not reach the file, it holds {have[:80]!r}")
             bad += expect_requests(mock, ANTLER_HOST, path, "moose-medium", f"Bearer {key}")
         for rel, data in home.items():
-            if app.exec(["sh", "-c", f'cat "$HOME/{rel}"']).stdout != data:
+            now = app.exec(["sh", "-c", f'cat "$HOME/{rel}"']).stdout
+            if own and rel == own["file"]:
+                try:
+                    rest = without_block(now, own)
+                except ValueError as e:
+                    bad.append(f"the user's own {rel}: {e}")
+                    continue
+                if rest != data:
+                    bad.append(f"the user's own {rel} changed outside our block")
+                bad += cleared({**home, rel: now})
+            elif now != data:
                 bad.append(f"the user's own {rel} changed")
         return app, bad + expect_no_key(app, key, since)
+
+    def cleared(files):
+        """The next start, with no values, on the file that holds our block. The block must be gone."""
+        app = start("cleared", {}, files)
+        got = app.ready(probe.get("log"), time.time() + probe.get("timeout", 60))
+        if "error" in got:
+            return [f"after the values are cleared: {got['error']}"]
+        bad = [f"after the values are cleared: {b}" for b in expect_none(got)]
+        if app.exec(["sh", "-c", f'cat "$HOME/{own["file"]}"']).stdout != home[own["file"]]:
+            bad.append(f"after the values are cleared, the user's own {own['file']} is not as it was before our block")
+        return bad
 
     def other():
         app = start("other", {"BASE_URL": f"http://{OTHER_HOST}:{port}/v1", "MODEL": "org/probe-model", "API_KEY": ""}, {})
@@ -292,9 +368,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         got = app.ready(probe.get("log"), deadline)
         if "error" in got:
             return app, [got["error"]]
-        ours = [m for m in (got.get("models") or []) + [got.get("default") or {}]
-                if m.get("provider") in ("Antler", ANTLER_HOST, OTHER_HOST)]
-        return app, [f"the app lists a provider of ours with no values set: {ours[:2]}"] if ours else []
+        return app, expect_none(got)
 
     lines, passed = [], True
     try:
@@ -305,7 +379,7 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
             docker("network", "create", outside, check=True)
         conf = {"answer": ANSWER, "marker": MARKER, "edit": {"tool": block["edit"]["tool"], "arguments": fill(block["edit"]["arguments"])}}
         docker("run", "-d", "--name", mock, "--network", network, "--network-alias", ANTLER_HOST, "--network-alias", OTHER_HOST,
-               "--entrypoint", "python3", ref, "-c", mock_source, json.dumps(conf), check=True)
+               "--entrypoint", "python3", ref if kind == "driver.py" else MOCK_IMAGE, "-c", mock_source, json.dumps(conf), check=True)
         deadline = time.time() + probe.get("timeout", 60)
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
             jobs = {n: pool.submit(f) for n, f in (("antler", antler), ("other", other), ("none", none))}
