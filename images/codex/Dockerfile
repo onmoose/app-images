@@ -27,6 +27,18 @@ RUN set -eux; cd /tmp; \
     rm -f codex-package-x86_64-unknown-linux-musl.tar.gz; \
     /opt/codex/bin/codex --version
 
+# Codex's own instructions for a model it does not know, from the same release.
+# A model of another provider needs them in its catalog entry, and no command
+# prints them (see codex-provider.py). Upstream changes this file rarely.
+RUN set -eux; \
+    curl -fsSL "https://raw.githubusercontent.com/openai/codex/${VERSION}/codex-rs/models-manager/prompt.md" -o /opt/codex/instructions.md; \
+    echo "ac8ae107a0d72fe3476b430afb161ea4e67da2e446d778aefc44828160559807  /opt/codex/instructions.md" | sha256sum -c -
+
+# Codex's system config is a link to a file that codex-provider.py writes at each
+# start. The app does not run as root on a box, so it cannot write in /etc. With
+# no provider from moose the link leads nowhere, and Codex reads that as no file.
+RUN mkdir -p /etc/codex && ln -s /tmp/moose-terminal/codex/config.toml /etc/codex/config.toml
+
 # The start step seeds Codex's config on first start: it turns the startup update
 # check off and pins credential storage to a file (see start.d/codex.sh).
 COPY --from=packaging start.d/codex.sh /opt/moose-terminal/start.d/codex.sh
@@ -41,7 +53,7 @@ COPY --from=packaging app.yml /opt/moose-terminal/app.yml
 # on its page. The file is not changed. It is OpenAI's trademark, and we use it only to
 # name the app. moose is not affiliated with OpenAI.
 COPY --from=packaging logo.png /opt/moose-terminal/logo.png
-COPY --from=packaging codex-auth-status.py codex-remote.py codex-sessions.py /opt/moose-terminal/
+COPY --from=packaging codex-auth-status.py codex-provider.py codex-remote.py codex-sessions.py /opt/moose-terminal/
 COPY --from=packaging --chmod=0755 codex-session.sh /opt/codex/bin/codex-session
 
 # The sandbox must be off. Codex's Linux sandbox (bwrap plus seccomp) cannot

@@ -1,0 +1,10 @@
+# A config file of the user's own. The provider check compares it byte for byte after the run.
+# The next two lines are what the image puts in a new file, so it has nothing to add here.
+sandbox_mode = "danger-full-access"
+cli_auth_credentials_store = "file"
+check_for_update_on_startup = false   # a comment that says model = "x/y" sets no model
+
+[model_providers.mine]
+name = "My own provider"
+base_url = "http://mine.invalid/v1"
+experimental_bearer_token = "probe-only-mine"
