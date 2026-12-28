@@ -39,3 +39,13 @@ probe:
   tmpfs: [/tmp]
   data: [/moose]
   timeout: 90
+# The OPENCODE_CUSTOM_* variables of custom-provider.js, checked against a mock server on every build.
+provider_check:
+  env: OPENCODE_CUSTOM
+  api: chat
+  edit:
+    tool: edit
+    arguments: { path: "{file}", oldString: "{old}", newString: "{new}" }
+  # The model picker sorts in the browser: a fixed list of popular providers first, then the rest by
+  # name (packages/app/src/providers/catalog/order.ts upstream). No config changes that.
+  not_first: "OpenCode's page puts its own list of popular providers first"

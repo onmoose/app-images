@@ -9,8 +9,8 @@ An image whose own folder changed must produce a new tag ("fail" if it exists): 
 changed folder with the same tag would publish different bytes under an old name.
 A change to tools/ or the workflow rebuilds every image to test it, and "skip"s
 tags that already exist, since nothing about those images changed.
-A change under tests/terminal/<image>/ (the fixtures of the terminal checks) rebuilds and probes
-that one image the same way: "skip", because the image itself did not change.
+A change under tests/terminal/<image>/ or tests/provider/<image>/ (the fixtures of the probe's
+checks) rebuilds and probes that one image the same way: "skip", because the image itself did not change.
 """
 
 import json
@@ -42,8 +42,8 @@ def main():
             changed = subprocess.run(["git", "-C", ROOT, "diff", "--name-only", f"{base}...{head}"],
                                      check=True, capture_output=True, text=True).stdout.split()
             folders = {p.split("/")[1] for p in changed if p.startswith("images/") and p.count("/") >= 2}
-            # tests/terminal/<image>/...: fixtures for the probe. They are not part of the image.
-            tested = {p.split("/")[2] for p in changed if p.startswith("tests/terminal/") and p.count("/") >= 3}
+            # tests/terminal/<image>/... and tests/provider/<image>/...: fixtures for the probe. They are not part of the image.
+            tested = {p.split("/")[2] for p in changed if p.startswith(("tests/terminal/", "tests/provider/")) and p.count("/") >= 3}
             touched_tools = any(p.startswith("tools/") or p.startswith(".github/workflows/") for p in changed)
             plan = []
             for n in all_images():
