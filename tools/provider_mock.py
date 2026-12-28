@@ -31,10 +31,16 @@ def text_of(message):
 def chat(body):
     """POST /v1/chat/completions, streamed or not."""
     messages = body.get("messages") or []
-    last = messages[-1] if messages else {}
-    # The edit is asked for once: after the tool ran, the last message is its result. A request
+    # What the user side has said since the last answer or tool result. An app can put the time or
+    # its rules in user messages of their own, after the user's.
+    asked = []
+    for m in reversed(messages):
+        if m.get("role") != "user":
+            break
+        asked.append(text_of(m))
+    # The edit is asked for once: after the tool ran, its result comes last. A request
     # with no tools (an app asks for a session title that way) gets the plain answer.
-    edit = last.get("role") == "user" and CONF["marker"] in text_of(last) and body.get("tools")
+    edit = any(CONF["marker"] in t for t in asked) and body.get("tools")
     base = {"id": "chatcmpl-probe", "created": 1, "model": body.get("model")}
     usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
     if edit:
