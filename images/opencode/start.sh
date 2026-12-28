@@ -46,7 +46,7 @@ unset OPENCODE_SERVER_PASSWORD
 # the app from starting.
 custom_config=/tmp/moose-opencode-provider.json
 rm -f "$custom_config"
-node /opt/opencode/custom-provider.js "$custom_config" || echo "warning: the custom provider could not be set up" >&2
+node /opt/opencode/custom-provider.js "$custom_config" || echo "warning: the OpenAI-compatible provider could not be set up" >&2
 if [ -s "$custom_config" ]; then
   export OPENCODE_CONFIG="$custom_config"
 fi
