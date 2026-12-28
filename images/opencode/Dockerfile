@@ -33,7 +33,8 @@ RUN NPM_CONFIG_PREFIX=/usr/local npm install -g --allow-scripts=@opencode/cli "@
 # a second login. start.sh runs OpenCode on 127.0.0.1:4097 with a random
 # password, and proxy.js serves port 4096 and adds that password to every
 # request. See both files.
-COPY --from=packaging start.sh proxy.js /opt/opencode/
+# custom-provider.js adds an OpenAI-compatible provider when moose sets one.
+COPY --from=packaging start.sh proxy.js custom-provider.js /opt/opencode/
 RUN chmod 0755 /opt/opencode/start.sh
 
 # HOME is /moose, not the base's /home/moose: OpenCode's folder picker starts in
