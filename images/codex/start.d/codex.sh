@@ -24,6 +24,10 @@ cli_auth_credentials_store = "file"
 EOF
 fi
 
+# An OpenAI-compatible provider from CODEX_CUSTOM_BASE_URL, _MODEL and _API_KEY
+# (see codex-provider.py). A failure here must not stop the steps below, or Codex.
+python3 /opt/moose-terminal/codex-provider.py start || echo "warning: the OpenAI-compatible provider could not be set up, Codex starts without it" >&2
+
 python3 /opt/moose-terminal/codex-home.py
 
 # Confirm the baked binary runs in this image. The probe waits for the line this

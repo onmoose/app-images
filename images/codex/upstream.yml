@@ -8,7 +8,7 @@
 # Renovate follows the rust-v* release tags here.
 release: openai/codex
 version: rust-v0.177.3
-revision: 5
+revision: 6
 license: Apache-2.0
 probe:
   port: 7681
@@ -19,3 +19,10 @@ probe:
   # waits for the line start.d/codex.sh prints once `codex --version` runs.
   log: "codex is installed"
   timeout: 120
+# The CODEX_CUSTOM_* variables of codex-provider.py, checked against a mock server on every build.
+provider_check:
+  env: CODEX_CUSTOM
+  api: responses
+  edit:
+    tool: exec_command
+    arguments: { cmd: "sed -i s/{old}/{new}/ {file}" }
