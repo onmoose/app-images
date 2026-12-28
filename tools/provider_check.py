@@ -35,7 +35,7 @@ ANSWER = "PROBE-ANSWER-7431"
 MARKER = "PROBE-EDIT"
 OLD, NEW = "probe-before", "probe-after"
 FILE = "/moose/projects/probe-edit.txt"
-PROMPT_TIMEOUT = 90
+PROMPT_TIMEOUT = 45
 # Runs in the container: names every file that changed since argv[1] and holds the bytes on stdin.
 # It reads ctime, since a program can set an old mtime.
 FIND_KEY = """
@@ -254,10 +254,11 @@ def run_identity(image, block, probe, identity, argv, sandbox, ref):
         # no internet the app can retry for minutes. So a wrong default fails at once.
         if not bad:
             bad += expect_prompt(app, "Say hello.")
-            bad += expect_prompt(app, f"{MARKER}: change {OLD} to {NEW} in {FILE}.")
-            have = app.exec(["cat", FILE]).stdout.decode("utf-8", "replace").strip()
-            if have != NEW:
-                bad.append(f"the edit did not reach the file, it holds {have[:80]!r}")
+            if not bad:
+                bad += expect_prompt(app, f"{MARKER}: change {OLD} to {NEW} in {FILE}.")
+                have = app.exec(["cat", FILE]).stdout.decode("utf-8", "replace").strip()
+                if have != NEW:
+                    bad.append(f"the edit did not reach the file, it holds {have[:80]!r}")
             bad += expect_requests(mock, ANTLER_HOST, path, "moose-medium", f"Bearer {key}")
         for rel, data in home.items():
             if app.exec(["sh", "-c", f'cat "$HOME/{rel}"']).stdout != data:

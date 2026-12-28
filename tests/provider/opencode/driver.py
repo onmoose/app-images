@@ -48,7 +48,7 @@ def prompt(text):
     allow = [{"action": "*", "resource": "*", "effect": "allow"}]
     session = call("POST", "/api/session", {"location": {"directory": FOLDER}, "permissions": allow})["data"]["id"]
     call("POST", f"/api/session/{session}/prompt", {"text": text})
-    call("POST", f"/api/experimental/session/{session}/wait", timeout=80)
+    call("POST", f"/api/experimental/session/{session}/wait", timeout=40)
     said = [c.get("text") or "" for m in call("GET", f"/api/session/{session}/context")["data"]
             if m["type"] == "assistant" for c in m["content"] if c["type"] == "text"]
     return {"text": "\n".join(said)}
