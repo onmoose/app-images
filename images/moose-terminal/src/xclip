@@ -1,0 +1,32 @@
+#!/bin/sh
+# A stand-in for xclip. Programs such as gh copy text by running xclip, and
+# fail when there is none. The real xclip needs an X display, and this image
+# has none. This one hands the text to tmux (load-buffer -w), which sends it to
+# the browser clipboard as an OSC 52 escape. Copy only: a read fails.
+fail() { echo "xclip: $*" >&2; exit 1; }
+
+# Check the options. File names move to the end of "$@".
+n=$#
+while [ "$n" -gt 0 ]; do
+	arg=$1
+	shift; n=$((n - 1))
+	case $arg in
+		-o | -ou | -out) fail "cannot read the browser clipboard, only copy to it" ;;
+		-i | -in | -silent | -quiet | -verbose | -noutf8) ;;
+		-se | -sel* | -d | -display | -l | -loops | -t | -target)
+			[ "$n" -gt 0 ] || fail "$arg needs a value"
+			case $arg/$1 in
+				-t*/text/* | -t*/UTF8_STRING | -t*/STRING | -t*/TEXT) ;;
+				-t*) fail "can only copy text, not $1" ;;
+			esac
+			shift; n=$((n - 1)) ;;
+		-*) fail "option $arg is not supported" ;;
+		*)
+			[ -r "$arg" ] && [ ! -d "$arg" ] || fail "cannot read file $arg"
+			set -- "$@" "$arg" ;;
+	esac
+done
+
+[ -n "${TMUX:-}" ] || fail "copy works only inside a terminal session (tmux)"
+[ $# -gt 0 ] || exec tmux load-buffer -w -
+cat -- "$@" | tmux load-buffer -w -
