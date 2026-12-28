@@ -196,7 +196,8 @@ provider_check:
     tool: edit                   # the app's own tool, and its arguments (an object, or a string)
     arguments: { path: "{file}", oldString: "{old}", newString: "{new}" }
   not_first: "why"               # optional: the app's order cannot be set. Without it, our model must be listed first
-  needs_internet: "why"          # optional: the app cannot start with no internet. Without it, the network has no way out
+  needs_internet: "why"          # optional: the app downloads something at start. It has internet until its probe.log line, never after
+  no_key_token: "no-key"         # optional: the app cannot send a request with no key, so with an empty key it sends this one
 ```
 
 **An image that reads these variables must have the block.** `build.py` refuses the image when a file in its folder names one of them and the block, the driver or the config file is missing. So the variable names must keep the form above.
