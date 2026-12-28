@@ -34,6 +34,13 @@ COPY --from=packaging app.yml /opt/moose-terminal/app.yml
 COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging omp-sessions.py /opt/moose-terminal/
 
+# An OpenAI-compatible provider that moose sets with variables. openai-provider.js
+# is an extension that registers it, and the wrapper is an `omp` in front of the
+# real one that loads it. start.d/provider.sh checks it at each start. See the files.
+COPY --from=packaging openai-provider.js /opt/moose-terminal/
+COPY --from=packaging start.d/provider.sh /opt/moose-terminal/start.d/provider.sh
+COPY --from=packaging --chmod=0755 omp-wrapper.sh /opt/moose-terminal/bin/omp
+
 # No fd or ripgrep is baked in: oh-my-pi searches with the code inside its own
 # binary and its native addon, and a session that only reads and edits files
 # downloads nothing on first use.
@@ -43,7 +50,7 @@ COPY --from=packaging omp-sessions.py /opt/moose-terminal/
 # what a new session in a folder starts. /opt/omp/bin is on PATH. The binary
 # stays root-owned under /opt, so `omp update` fails safe (the runtime user has
 # no write access to it).
-ENV PATH=/opt/omp/bin:$PATH \
+ENV PATH=/opt/moose-terminal/bin:/opt/omp/bin:$PATH \
     PI_BUILD_URL=http://127.0.0.1:1 \
     MOOSE_TERMINAL_COMMAND=omp \
     MOOSE_TERMINAL_NAME=oh-my-pi
