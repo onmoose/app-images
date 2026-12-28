@@ -39,6 +39,14 @@ COPY --from=packaging app.yml /opt/moose-terminal/app.yml
 COPY --from=packaging logo.svg /opt/moose-terminal/logo.svg
 COPY --from=packaging grok-auth-status.py grok-sessions.py /opt/moose-terminal/
 
+# An OpenAI-compatible model that moose sets with variables. start.d/provider.sh makes
+# Grok Build's config for it at each start, and openai-provider.py has the format.
+# Grok Build reads /etc/grok, which the runtime user cannot write, so the link points
+# into /tmp. A link to nothing counts as no file.
+COPY --from=packaging openai-provider.py /opt/moose-terminal/
+COPY --from=packaging start.d/provider.sh /opt/moose-terminal/start.d/provider.sh
+RUN mkdir -p /etc/grok && ln -s /tmp/moose-terminal/grok-managed-config.toml /etc/grok/managed_config.toml
+
 # GROK_DISABLE_AUTOUPDATER: Grok's own updates are off. The version moves only
 # with a new image, so the catalog pins it. GROK_HOME is not set here: at run
 # time the CLI uses ~/.grok for its config and logins, which live in the

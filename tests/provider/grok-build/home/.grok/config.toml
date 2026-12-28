@@ -1,0 +1,13 @@
+# A config file of the user's own. The provider check compares it byte for byte after the run.
+[ui]
+simple_mode = true   # a comment that says [models] default = "mine" sets no model
+
+[model.mine]
+name = "My own model"
+model = "mine-1"
+base_url = "http://mine.invalid/v1"
+api_key = "probe-only-mine"
+
+# Grok Build adds this table itself when it is not there.
+[marketplace]
+default_skills_installs_purged = true
