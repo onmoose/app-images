@@ -87,11 +87,15 @@ COPY --from=ttyd-build /src/build/ttyd /usr/local/bin/ttyd
 RUN ttyd --version
 
 COPY --from=packaging src/ /opt/moose-terminal/
+# src/xclip is on PATH as `xclip`, so a program that copies text reaches the
+# browser clipboard through tmux (see the comment in the script). It is not the
+# real xclip, which needs an X display, and it cannot read the clipboard.
 # The node image's own user (uid 1000) is removed. moose runs the app as the
 # owner's uid, often 1000, and ssh takes its home from /etc/passwd, so a
 # leftover "node" line would point ssh at /home/node. start.sh names the uid.
 RUN userdel node \
-    && chmod 0755 /opt/moose-terminal/start.sh /opt/moose-terminal/session.sh \
+    && chmod 0755 /opt/moose-terminal/start.sh /opt/moose-terminal/session.sh /opt/moose-terminal/xclip \
+    && ln -s /opt/moose-terminal/xclip /usr/local/bin/xclip \
     && cat /opt/moose-terminal/bashrc >> /etc/bash.bashrc \
     && mkdir -p /opt/moose-terminal/start.d
 

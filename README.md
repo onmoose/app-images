@@ -142,6 +142,8 @@ The command that runs is `$MOOSE_TERMINAL_COMMAND $MOOSE_RESUME_ARGS $MOOSE_LAUN
 
 **Session ended.** When the CLI exits, `attach.js` writes a hidden code (`ESC ] 7681 ; ended BEL`) and the terminal page shows "Session ended" with two buttons. "Close window" closes the tab (when the browser refuses, a note says to close it by hand). "Open the terminal" starts a session with `MOOSE_TERMINAL_SHELL=1`, a plain shell in the same folder, which the panel lists as "Terminal". A dropped network or a detach (Ctrl+B d) does not show this page.
 
+**Copy from a program.** Some programs (`gh`, for one) copy text by running `xclip`. The base has its own small `xclip` (`src/xclip`, not the real one, which needs an X display). In a session it hands the text to tmux, which sends it to the browser clipboard. It copies only: a read (`-o`) fails, and so does a run outside tmux. A browser lets a page write the clipboard only over HTTPS or on `localhost`.
+
 **start.d.** `start.sh` runs each `/opt/moose-terminal/start.d/*.sh` in name order before the page starts. A step that fails is logged and the page still starts. Claude Code uses a step to install its pinned version on the box (see `images/claude-code/start.d/claude-code.sh`).
 
 ## upstream.yml
