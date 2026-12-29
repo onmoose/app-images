@@ -49,7 +49,6 @@ COPY --from=packaging start.sh proxy.py /opt/harbor/
 # HARBOR_TELEMETRY=off stops the usage events Harbor sends to PostHog by default.
 ENV PATH=/opt/harbor/venv/bin:$PATH \
     HOME=/data/home \
-    HARBOR_DATA_DIR=/data/harbor \
     HARBOR_TELEMETRY=off \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

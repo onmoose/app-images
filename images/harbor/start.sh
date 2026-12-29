@@ -43,7 +43,7 @@ stop_runs() {
     sleep 1
   done
 }
-trap 'stop_runs; kill -TERM $VIEWER $PROXY 2>/dev/null; wait' TERM INT
+trap 'stop_runs; kill -TERM $VIEWER $PROXY 2>/dev/null || true; wait' TERM INT
 
 # Print one line when the chain works: proxy, then viewer in folder mode, with the launcher's
 # option list. The build probe and the logs both read it.
@@ -63,9 +63,12 @@ for _ in range(120):
         time.sleep(1)
 PY
 
-# `wait -n` is not in plain sh, so poll the two process ids.
+# `wait -n` is not in plain sh, so poll the two process ids. The sleep runs in the background and
+# the script waits for it, because dash runs a trap only after the foreground command ends: a
+# plain `sleep 2` would hold up the SIGTERM trap by up to 2 seconds.
 while kill -0 $VIEWER 2>/dev/null && kill -0 $PROXY 2>/dev/null; do
-  sleep 2
+  sleep 2 &
+  wait $! || true
 done
 echo "harbor: a process exited, stopping the container" >&2
 stop_runs
