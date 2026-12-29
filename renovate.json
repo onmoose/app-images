@@ -60,10 +60,22 @@
       "schedule": ["before 6am on monday"]
     },
     {
-      "description": "Harbor: one image, its own upstream tag, weekly schedule. The base images and the tools our Dockerfile pins (bun, Python, uv) ride in the same pull request. A base image change alone keeps the tag the same, so CI fails until someone bumps revision:. uv stays below 0.14 because upstream's pyproject.toml asks for uv_build below 0.14.",
+      "description": "Harbor: one image, its own upstream tag, weekly schedule. The base images and the tools our Dockerfile pins (bun, Python, uv) ride in the same pull request. A base image change alone keeps the tag the same, so CI fails until someone bumps revision:.",
       "matchFileNames": ["images/harbor/**"],
       "groupName": "Harbor",
       "schedule": ["before 6am on monday"]
+    },
+    {
+      "description": "Harbor's uv stays on 0.13: upstream's pyproject.toml asks for uv_build below 0.14.",
+      "matchFileNames": ["images/harbor/**"],
+      "matchPackageNames": ["ghcr.io/astral-sh/uv"],
+      "allowedVersions": "/^0\\.13\\./"
+    },
+    {
+      "description": "Harbor's Python stays on 3.13, the version upstream pins in .python-version and builds its releases with.",
+      "matchFileNames": ["images/harbor/**"],
+      "matchPackageNames": ["python"],
+      "allowedVersions": "/^3\\.13\\./"
     },
     {
       "description": "Ditto: one image, its own upstream tag on GitLab, weekly schedule.",

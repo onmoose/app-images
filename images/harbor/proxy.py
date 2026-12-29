@@ -6,8 +6,12 @@ address, and only when the browser's Origin names a loopback Host. Behind moose'
 address those checks would refuse every click that changes something.
 
 So start.sh runs the viewer on 127.0.0.1:8391, and this proxy listens on port
-8080. It sets Host to the viewer's own address, and Origin to match when the
-browser sent one, so the viewer sees an ordinary local request. moose already
+8080. It sets Host to the viewer's own address. It also sets Origin to match,
+but only when the browser's Origin is this app's own (same host and port as the
+Host header the browser sent, scheme ignored, because the box ingress ends TLS).
+Any other Origin goes through unchanged, so the viewer's own cross-site write
+check still turns away a page on another site. A request with no Origin stays
+without one. moose already
 puts the app behind the box login, so the proxy adds no login of its own, and the
 job server's own port (8390) is never reachable from outside the container.
 
@@ -32,15 +36,32 @@ HOP = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upg
 client = httpx.AsyncClient(base_url=ORIGIN, timeout=None, follow_redirects=False)
 
 
+def upstream_origin(origin, host):
+    """The Origin to send to the viewer, or None for no Origin.
+
+    The app's own origin becomes the loopback one the viewer admits. The match is on
+    host and port only: the browser says https and this request arrived as http.
+    Anything else, including "null", is passed on as it is, and the viewer rejects it.
+    """
+    if origin is None:
+        return None
+    own = origin.split("://", 1)[-1].rstrip("/").lower() if "://" in origin else None
+    if own is not None and host and own == host.strip().lower():
+        return ORIGIN
+    return origin
+
+
 async def forward(request: Request) -> Response:
     headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and k.lower() not in ("host", "origin")]
     headers.append(("host", VIEWER))
-    if "origin" in request.headers:
-        headers.append(("origin", ORIGIN))
-    upstream = client.build_request(
-        request.method, request.url.path, params=request.query_params.multi_items(),
-        headers=headers, content=request.stream(),
-    )
+    origin = upstream_origin(request.headers.get("origin"), request.headers.get("host"))
+    if origin is not None:
+        headers.append(("origin", origin))
+    # The raw path and query, so a trial file name with %, ? or # is not parsed again.
+    path = request.scope.get("raw_path") or request.url.path.encode()
+    query = request.scope.get("query_string", b"")
+    target = ORIGIN + path.decode("latin-1") + ("?" + query.decode("latin-1") if query else "")
+    upstream = client.build_request(request.method, httpx.URL(target), headers=headers, content=request.stream())
     try:
         reply = await client.send(upstream, stream=True)
     except httpx.HTTPError:
