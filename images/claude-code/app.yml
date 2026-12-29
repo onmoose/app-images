@@ -28,6 +28,7 @@ sessions:
 launch_options:
   - id: remote_control
     label: "Steer from your other devices"
+    description: "Continue this session in the Claude app or on claude.ai."
     flag: "--remote-control"
     # The page labels a running session that has this as "Remote".
     remote: true
@@ -37,3 +38,24 @@ launch_options:
     # Remote Control needs a claude.ai subscription login. It is refused with an
     # API key, so the toggle is hidden unless the method is claude.ai.
     requires_auth: claude.ai
+  - id: remove_safeguards
+    label: "Remove safeguards"
+    description: "Claude runs commands and edits files without asking you first."
+    # Claude Code then runs every command and edit with no approval. On the
+    # box it reaches only this app's container and the folders the user gave it,
+    # but it can also use the internet and any login saved in the app.
+    #
+    # The first time, Claude Code shows a warning that must be accepted. A
+    # remote session has no terminal open, so nobody would see it and the
+    # session would hang. Turning this toggle on is the user's yes, so
+    # --settings answers the warning for this one session. Nothing is saved: a
+    # `claude --dangerously-skip-permissions` typed by hand still shows it.
+    #
+    # Claude Code refuses this flag as root. moose runs a terminal app as its
+    # owner's uid, never as root.
+    #
+    # No requires_auth: it works with a claude.ai login and with an API key. A
+    # saved conversation opened again starts without it, so Claude asks again.
+    flag: >-
+      --dangerously-skip-permissions
+      --settings '{"skipDangerousModePermissionPrompt":true}'
