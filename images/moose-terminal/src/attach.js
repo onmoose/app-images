@@ -13,6 +13,19 @@ const { SESSION_NAME, resolveFolder, runningSessions, startSession, sessionExist
 // line, so ttyd's own reconnect still handles that.
 const ENDED = "\x1b]7681;ended\x07";
 
+// Write the end code, then stay alive for up to 5 seconds. ttyd closes the
+// WebSocket as soon as this process exits, even when it has not sent the last
+// output yet. On a busy box the code was then lost, and the page reconnected
+// instead of showing "Session ended". For a tab opened from a saved
+// conversation, that reconnect started the app again. When the page reads the
+// code it drops the terminal frame, and ttyd then stops this process (SIGHUP).
+// So the full wait only happens when no page reads the code.
+function endTab(status) {
+  process.stdout.write(ENDED);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+  process.exit(status);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const folder = resolveFolder(process.argv[2]);
@@ -27,8 +40,8 @@ const running = runningSessions().filter((s) => s.rel === folder.rel);
 let name;
 if (SESSION_NAME.test(want)) {
   if (!running.some((s) => s.name === want)) {
-    process.stdout.write("That session has ended. Go back to the projects page.\r\n" + ENDED);
-    process.exit(1);
+    process.stdout.write("That session has ended. Go back to the projects page.\r\n");
+    endTab(1);
   }
   name = want;
 } else {
@@ -51,5 +64,5 @@ try {
 }
 const status = attachTo(name);
 // tmux also returns when the user only detaches, so check the session is gone.
-if (!sessionExists(name)) process.stdout.write(ENDED);
+if (!sessionExists(name)) endTab(status);
 process.exit(status);
