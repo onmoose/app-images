@@ -1,8 +1,8 @@
-# Harbor, a framework that runs and scores AI agent evaluations. This image runs
-# its job server (`harbor serve`) and its web UI (`harbor view --server`) in one
-# container, behind a small proxy on one port. Upstream publishes no server
-# image: the Docker Hub namespace holds only per-task benchmark images. The
-# Dockerfile, start.sh and proxy.py here are ours.
+# Harbor, a framework that runs and scores AI agent evaluations. This image runs its web UI
+# (`harbor view`, in folder mode) behind a small proxy on one port. In folder mode the page's
+# New Job form starts `harbor run` itself, so the job server (`harbor serve`) is not part of
+# the image's start. Upstream publishes no server image: the Docker Hub namespace holds only
+# per-task benchmark images. The Dockerfile, start.sh and proxy.py here are ours.
 #
 # Upstream ships its UI inside the PyPI wheel, built by scripts/build-viewer.sh.
 # A git checkout has no built UI, so the Dockerfile runs that same build, then
@@ -13,22 +13,19 @@ repo: harbor-framework/harbor
 ref_type: tag
 ref: v0.32.0
 commit: f507d64c702b793ce48b08ce11ab7c95d37b5fc3
-revision: 2
+revision: 3
 license: Apache-2.0
 probe:
   port: 8080
   path: /api/health
-  # start.sh prints this line only when the viewer, asked through the proxy,
-  # got a real answer from the job server. So the line proves that all three
-  # processes run, that the proxy rewrites Host and Origin as the viewer needs,
-  # and that the viewer's key opens the server.
-  log: "the viewer reaches the job server"
+  # start.sh prints this line only when the viewer, asked through the proxy, says it is in
+  # folder mode and serves the launcher's option list. So the line proves that both processes
+  # run and that the proxy reaches the viewer.
+  log: "the viewer serves the launcher"
   expect:
     # The built UI is in the image. Without it the viewer answers only its API.
     - path: /
       contains: "<script"
-  env:
-    HARBOR_API_KEY: probe-only-key
   tmpfs: [/tmp]
   data: [/data]
   timeout: 90

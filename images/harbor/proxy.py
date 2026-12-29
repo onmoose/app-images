@@ -1,19 +1,22 @@
 """A small reverse proxy in front of `harbor view`. Python and the libraries Harbor already installs.
 
-`harbor view --server` refuses to bind beyond loopback on purpose: it holds the
-server key and shows job configs. It also admits a write only from a loopback
-address, and only when the browser's Origin names a loopback Host. Behind moose's
-address those checks would refuse every click that changes something.
+start.sh runs `harbor view /data/jobs --jobs` (folder mode) on 127.0.0.1:8391. The viewer
+binds to loopback on purpose, and it admits a write only when the browser's Origin names a
+loopback Host. Behind moose's address that check would refuse every click that changes
+something, such as New Job.
 
-So start.sh runs the viewer on 127.0.0.1:8391, and this proxy listens on port
-8080. It sets Host to the viewer's own address. It also sets Origin to match,
-but only when the browser's Origin is this app's own (same host and port as the
-Host header the browser sent, scheme ignored, because the box ingress ends TLS).
-Any other Origin goes through unchanged, so the viewer's own cross-site write
-check still turns away a page on another site. A request with no Origin stays
-without one. moose already
-puts the app behind the box login, so the proxy adds no login of its own, and the
-job server's own port (8390) is never reachable from outside the container.
+This proxy listens on port 8080, the one port moose routes. It sets Host to the viewer's own
+address. It also sets Origin to match, but only when the browser's Origin is this app's own
+(same host and port as the Host header the browser sent, scheme ignored, because the box
+ingress ends TLS). Any other Origin goes through unchanged, so the viewer's own cross-site
+write check still turns away a page on another site. A request with no Origin stays without
+one. It drops the headers an ingress adds to name the client (X-Forwarded-For and the rest),
+so the viewer sees the proxy's own loopback address.
+
+moose already puts the app behind the box login, so the proxy adds no login of its own. In
+folder mode every request reaches the viewer as local, so a write with no Origin (a
+non-browser client) is also accepted. There is no job server and no other port: only 8080 is
+reachable from outside the container.
 
 Responses stream as they arrive, so an open event stream keeps working.
 """
