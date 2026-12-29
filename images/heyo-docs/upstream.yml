@@ -1,0 +1,15 @@
+# Heyo Docs, a themeable documentation site built from Markdown and MDX files.
+# Upstream publishes no image. Its own Dockerfile runs `bun create @heyo-sh/heyo-docs`
+# and builds the generated project, so the product is two npm packages and there is
+# no source tree to pin by commit. A release tag of this repo (`@heyo-sh/heyo-docs@5.0.3`)
+# is also not a valid image tag, so the folder follows the npm package instead.
+# Renovate moves `version:` to the newest @heyo-sh/heyo-docs.
+npm: "@heyo-sh/heyo-docs"
+version: 5.0.3
+revision: 1
+license: MIT
+probe:
+  port: 3000
+  path: /
+  tmpfs: [/tmp]
+  timeout: 180
