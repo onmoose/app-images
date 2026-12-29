@@ -60,6 +60,12 @@
       "schedule": ["before 6am on monday"]
     },
     {
+      "description": "Harbor: one image, its own upstream tag, weekly schedule. The base images and the tools our Dockerfile pins (bun, Python, uv) ride in the same pull request. A base image change alone keeps the tag the same, so CI fails until someone bumps revision:. uv stays below 0.14 because upstream's pyproject.toml asks for uv_build below 0.14.",
+      "matchFileNames": ["images/harbor/**"],
+      "groupName": "Harbor",
+      "schedule": ["before 6am on monday"]
+    },
+    {
       "description": "Ditto: one image, its own upstream tag on GitLab, weekly schedule.",
       "matchFileNames": ["images/ditto/**"],
       "groupName": "Ditto",
