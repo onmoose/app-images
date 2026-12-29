@@ -120,7 +120,8 @@ button, .btn { font: inherit; font-weight: 500; cursor: pointer; }
 
 /* --- toggle --------------------------------------------------------------- */
 
-.toggle { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
+/* Top-aligned: the switch stays level with the label when a description follows. */
+.toggle { display: inline-flex; align-items: flex-start; gap: 12px; cursor: pointer; }
 .toggle-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .toggle-track {
   flex: none; width: 44px; height: 24px; border-radius: 9999px; padding: 2px;
@@ -130,8 +131,8 @@ button, .btn { font: inherit; font-weight: 500; cursor: pointer; }
 .toggle-input:checked + .toggle-track { background: var(--accent); }
 .toggle-input:checked + .toggle-track .toggle-knob { transform: translateX(20px); }
 .toggle-input:focus-visible + .toggle-track { outline: 2px solid var(--accent); outline-offset: 2px; }
-.toggle-label { font-size: 0.9rem; }
-.toggle-label small { display: block; color: var(--muted-fg); font-size: 0.8125rem; }
+.toggle-label { font-size: 0.9rem; line-height: 24px; }
+.toggle-label small { display: block; color: var(--muted-fg); font-size: 0.8125rem; line-height: 1.4; }
 
 /* --- status badge (dot + text) -------------------------------------------- */
 
@@ -226,7 +227,8 @@ button.link:hover { text-decoration: underline; }
 }
 .new-session summary:hover, .new-session[open] summary { background: var(--muted); }
 .new-session summary::-webkit-details-marker { display: none; }
-.new-session .session { margin-top: 12px; }
+/* One toggle on each line, and Start below them. */
+.new-session .session { flex-direction: column; align-items: flex-start; margin-top: 12px; }
 /* With no launch options "New session" is the form itself: one small button. */
 .session-plain { display: block; }
 

@@ -117,7 +117,8 @@ The page matches a running session to its conversation in this order: by the tra
 | Key | What the base does |
 | --- | --- |
 | `id` | What the page sends when the toggle is on. The page never sends a flag: the base looks the id up in this file. |
-| `label` | The text next to the toggle. |
+| `label` | The text next to the toggle. Keep it short. |
+| `description` | Optional. One sentence in small text under the label, to say what the toggle does. |
 | `flag` | Appended to the CLI command when the toggle is on. A flag that starts with `--moose-` is ours, read by a wrapper script (`codex-session.sh`), not by the CLI. |
 | `requires_auth` | The toggle shows only when this equals the method from `auth.status`. With no value it always shows. A start that asks for an option that is not available fails with an error, so it never looks as if it worked. |
 | `remote` | `true` marks a session that is steered from another device. The page starts it in the background, with no new tab, and shows the `code` and `message` that `prepare` printed. The session gets a "Remote" label in the list. |

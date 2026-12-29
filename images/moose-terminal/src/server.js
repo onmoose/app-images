@@ -187,6 +187,7 @@ function launchOptions(method) {
   return ((DECL && DECL.launch_options) || []).map((o) => ({
     id: o.id,
     label: o.label,
+    description: o.description || "",
     flag: o.flag,
     requiresAuth: o.requires_auth || null,
     available: !o.requires_auth || o.requires_auth === method,
@@ -393,7 +394,7 @@ function panel(rel, sessions, method) {
   const opts = options.map((o) =>
     `<label class="toggle" ${o.remote ? "data-remote" : ""} data-requires-auth="${esc(o.requiresAuth || "")}" ${o.available ? "" : "hidden"}>
 <input type="checkbox" name="opt" value="${esc(o.id)}" class="toggle-input"><span class="toggle-track"><span class="toggle-knob"></span></span>
-<span class="toggle-label">${esc(o.label)}</span></label>`).join("");
+<span class="toggle-label">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</span></label>`).join("");
   return `<div class="card" data-folder="${esc(rel)}"><div class="card-head">
 <span class="proj-name">${esc(rel)}</span>
 <a class="open" href="${esc(folderUrl(rel))}" target="_blank" rel="noopener">Open terminal</a></div>
