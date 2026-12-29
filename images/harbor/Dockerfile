@@ -35,8 +35,13 @@ RUN uv sync --frozen --no-dev --no-editable \
       --extra daytona --extra e2b --extra modal --extra langsmith --extra novita \
       --extra tensorlake --extra runta --extra sail --extra blaxel
 
-# Stage 3: the image. No Docker CLI: nothing here starts containers.
+# Stage 3: the image. No Docker CLI: nothing here starts containers. git is here because
+# Harbor downloads a dataset or task that lives in a git repo with the git binary
+# (src/harbor/registry/client/git_repo.py), and the slim base has none.
 FROM python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/harbor/venv /opt/harbor/venv
 COPY --from=packaging start.sh proxy.py /opt/harbor/
 # HOME is the data bind, so the caches Harbor writes under ~/.cache/harbor and the
