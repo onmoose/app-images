@@ -33,6 +33,14 @@ ORIGIN = "http://" + VIEWER
 HOP = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer",
        "proxy-authorization", "proxy-authenticate"}
 
+# Headers an ingress adds to say where a request really came from. The viewer's uvicorn trusts
+# them from a loopback peer, so a forwarded client address would make the viewer treat every
+# request as remote and refuse it ("Server-mode viewer requires local access"). The proxy
+# drops them: the viewer must see the proxy's own loopback address. moose's Caddy sets
+# X-Forwarded-For, X-Forwarded-Host, X-Forwarded-Proto and Via.
+FORWARDED = {"x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-prefix",
+             "x-real-ip", "forwarded", "via"}
+
 client = httpx.AsyncClient(base_url=ORIGIN, timeout=None, follow_redirects=False)
 
 
@@ -52,7 +60,7 @@ def upstream_origin(origin, host):
 
 
 async def forward(request: Request) -> Response:
-    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and k.lower() not in ("host", "origin")]
+    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and k.lower() not in FORWARDED and k.lower() not in ("host", "origin")]
     headers.append(("host", VIEWER))
     origin = upstream_origin(request.headers.get("origin"), request.headers.get("host"))
     if origin is not None:

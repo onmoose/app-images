@@ -13,7 +13,7 @@ repo: harbor-framework/harbor
 ref_type: tag
 ref: v0.32.0
 commit: f507d64c702b793ce48b08ce11ab7c95d37b5fc3
-revision: 1
+revision: 2
 license: Apache-2.0
 probe:
   port: 8080
