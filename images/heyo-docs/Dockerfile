@@ -23,13 +23,26 @@ COPY --from=node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70
 # Upstream's own steps: create the react-router project, then install it. The
 # only change is that the heyo-docs dependency, which the tool writes as
 # "latest", is pinned to the version upstream.yml names.
+#
+# Upstream has no lockfile for this project (it is generated, and `bun create`
+# installs whatever is newest inside the caret ranges). So the install here is
+# `--frozen-lockfile` against bun.lock in this folder, which makes the build
+# repeat. bun.lock was made by running the steps of this RUN (create tool at
+# CREATE_VERSION, the same pin edit, Bun 1.3.1) and then a plain `bun install`.
+# It must be refreshed by hand when VERSION or CREATE_VERSION moves, which is
+# what a Renovate pull request needs from a person: a changed version makes the
+# frozen install fail ("lockfile had changes, but lockfile is frozen") until
+# bun.lock is regenerated the same way and pushed to the Renovate branch.
 RUN set -eux; \
     [ -n "${VERSION}" ] || { echo "VERSION is empty: pass --build-arg VERSION=<x.y.z>" >&2; exit 1; }; \
     bunx "@heyo-sh/create-heyo-docs@${CREATE_VERSION}" docs \
       --template react-router --deployment later --package-manager bun --no-install; \
     cd docs; \
-    bun -e 'const f="package.json"; const v=process.argv.at(-1); const p=await Bun.file(f).json(); if (p.dependencies["@heyo-sh/heyo-docs"]!=="latest") throw new Error("unexpected heyo-docs range"); p.dependencies["@heyo-sh/heyo-docs"]=v; await Bun.write(f, JSON.stringify(p,null,2)+"\n");' "${VERSION}"; \
-    bun install; \
+    bun -e 'const f="package.json"; const v=process.argv.at(-1); const p=await Bun.file(f).json(); if (p.dependencies["@heyo-sh/heyo-docs"]!=="latest") throw new Error("unexpected heyo-docs range"); p.dependencies["@heyo-sh/heyo-docs"]=v; await Bun.write(f, JSON.stringify(p,null,2)+"\n");' "${VERSION}"
+COPY --from=packaging bun.lock /app/docs/bun.lock
+RUN set -eux; \
+    cd docs; \
+    bun install --frozen-lockfile; \
     got=$(bun -e 'console.log((await Bun.file("node_modules/@heyo-sh/heyo-docs/package.json").json()).version)'); \
     [ "$got" = "${VERSION}" ] || { echo "installed heyo-docs $got, not ${VERSION}" >&2; exit 1; }; \
     echo "heyo-docs $got"
