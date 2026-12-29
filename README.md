@@ -82,10 +82,17 @@ sessions:
 launch_options:
   - id: remote_control
     label: "Steer from your other devices"
+    description: "Continue this session in the Claude app or on claude.ai."
     flag: "--remote-control"
     remote: true
     prepare: ["python3", "/opt/moose-terminal/claude-setup.py", "trust"]
     requires_auth: claude.ai
+  - id: remove_safeguards
+    label: "Remove safeguards"
+    description: "Claude runs commands and edits files without asking you first."
+    flag: >-
+      --dangerously-skip-permissions
+      --settings '{"skipDangerousModePermissionPrompt":true}'
 ```
 
 Every command is a list (an argv array), not a string. To use a pipe or `;`, run `["sh", "-c", "..."]`.
