@@ -144,6 +144,12 @@
       "schedule": ["before 6am on monday"]
     },
     {
+      "description": "Heyo Docs: one image, its own npm version (@heyo-sh/heyo-docs), weekly schedule. The create tool it installs (CREATE_VERSION in the Dockerfile) and its base images ride in the same pull request. A version move needs a person to regenerate images/heyo-docs/bun.lock (see the Dockerfile comment), or the frozen install fails. A base image move alone keeps the tag the same, so CI fails until someone bumps revision:.",
+      "matchFileNames": ["images/heyo-docs/**"],
+      "groupName": "Heyo Docs",
+      "schedule": ["before 6am on monday"]
+    },
+    {
       "description": "DeepSeek Harness: one image, its own npm version (@deepseek-ai/dsh), weekly schedule. A base image move alone keeps the tag the same, so CI fails until someone bumps revision:.",
       "matchFileNames": ["images/dsh/**"],
       "groupName": "DeepSeek Harness",
